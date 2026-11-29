@@ -216,6 +216,8 @@ export async function POST(req: Request) {
         lockedUntil: null,
         hasSecurityQuestions: storedQuestions.length >= 2,
         securityQuestions: storedQuestions.map((q) => q.question),
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: true,
       },
     };
     const res = NextResponse.json(
@@ -414,6 +416,8 @@ export async function POST(req: Request) {
         hasSecurityQuestions: true,
         securityQuestions: savedQs.map((q) => q.question),
         canResetPin: false,
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: existing.emailAlertsEnabled !== false,
       },
     };
     const res = NextResponse.json(
@@ -698,6 +702,8 @@ export async function POST(req: Request) {
         hasSecurityQuestions: savedQs.length >= 2,
         securityQuestions: savedQs.map((q) => q.question),
         canResetPin: false,
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: existing?.emailAlertsEnabled !== false,
       },
     };
     const res = NextResponse.json(
@@ -832,7 +838,7 @@ export async function POST(req: Request) {
         hasSecurityQuestions: savedQs.length >= 2,
         securityQuestions: savedQs.map((q) => q.question),
         emailAlertsConfigured: isSseEmailConfigured(),
-        emailAlertsEnabled,
+        emailAlertsEnabled: existing.emailAlertsEnabled !== false,
       },
     };
     const res = NextResponse.json(
@@ -918,6 +924,8 @@ export async function POST(req: Request) {
         lockedUntil: null,
         hasSecurityQuestions: savedQs.length >= 2,
         securityQuestions: savedQs.map((q) => q.question),
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: existing.emailAlertsEnabled !== false,
       },
     };
     const res = NextResponse.json(
@@ -977,6 +985,8 @@ export async function POST(req: Request) {
         lockedUntil: null,
         hasSecurityQuestions: savedQs.length >= 2,
         securityQuestions: savedQs.map((q) => q.question),
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled,
       },
     };
     const res = NextResponse.json(
