@@ -41,6 +41,13 @@ interface AuthCtx {
     newPin: string,
     confirmPin: string
   ) => Promise<boolean>;
+  requestEmailPinReset: () => Promise<{ ok: boolean; sentTo?: string; error?: string }>;
+  resetPinWithEmail: (
+    code: string,
+    newPin: string,
+    confirmPin: string
+  ) => Promise<boolean>;
+  setEmailAlerts: (enabled: boolean) => Promise<void>;
   reconnect: () => Promise<void>;
   lock: () => void;
   enableBiometrics: (pin: string) => Promise<boolean>;
@@ -243,6 +250,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return true;
     });
 
+  const requestEmailPinReset = async (): Promise<{
+    ok: boolean;
+    sentTo?: string;
+    error?: string;
+  }> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = (await api.pin({ action: "request_email_reset" })) as unknown as {
+        ok?: boolean;
+        sentTo?: string;
+      };
+      return { ok: Boolean(res?.ok), sentTo: res?.sentTo };
+    } catch (e) {
+      const msg = (e as Error).message;
+      setError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetPinWithEmail = (code: string, newPin: string, confirmPin: string) =>
+    run(async () => {
+      const res = await api.pin({
+        action: "reset_via_email",
+        code: code.replace(/\D/g, ""),
+        newPin,
+        confirmPin,
+      });
+      await rememberPin(newPin);
+      if (bioEnabled) {
+        await SecureStore.setItemAsync(K_BIO_PIN, newPin, {
+          requireAuthentication: true,
+          authenticationPrompt: "Update biometric unlock",
+        }).catch(() => {});
+      }
+      applyUnlock(res);
+      return true;
+    });
+
+  const setEmailAlerts = async (enabled: boolean) => {
+    const res = await api.pin({
+      action: "preferences",
+      emailAlertsEnabled: enabled,
+    });
+    if (res.pinStatus) setPinStatus(res.pinStatus);
+    if (res.pinToken) {
+      tokens.pin = res.pinToken;
+      await SecureStore.setItemAsync(K_PIN, res.pinToken).catch(() => {});
+    }
+  };
+
   const signOut = async () => {
     if (!offline) await api.logout();
     await SecureStore.deleteItemAsync(K_BIO_PIN).catch(() => {});
@@ -377,7 +437,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <Ctx.Provider
       value={{
         phase, user, pinStatus, offline, bioEnabled, bioAvailable, busy, error,
-        signIn, signOut, setupPin, unlock, unlockWithBiometrics, changePin, startPinReset, resetPin, setSecurityQuestions, resetPinWithQuestions, reconnect, lock,
+        signIn, signOut, setupPin, unlock, unlockWithBiometrics, changePin, startPinReset, resetPin, setSecurityQuestions, resetPinWithQuestions, requestEmailPinReset, resetPinWithEmail, setEmailAlerts, reconnect, lock,
         enableBiometrics, disableBiometrics, setAutoLock,
         clearError: () => setError(null),
       }}

@@ -11,6 +11,8 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Mail,
+  Send,
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
@@ -45,6 +47,15 @@ export function VaultPinGate() {
   const [answers, setAnswers] = useState<string[]>(["", ""]);
   const [sqNewPin, setSqNewPin] = useState("");
   const [sqConfirmPin, setSqConfirmPin] = useState("");
+
+  // Email PIN Reset State (clickable link + 6-digit code)
+  const emailResetReady = Boolean(pinStatus?.emailAlertsConfigured);
+  const [forgotTab, setForgotTab] = useState<"email" | "questions">("email");
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailSentTo, setEmailSentTo] = useState<string | null>(null);
+  const [emailCode, setEmailCode] = useState("");
+  const [emailNewPin, setEmailNewPin] = useState("");
+  const [emailConfirmPin, setEmailConfirmPin] = useState("");
 
   useEffect(() => {
     if (savedQuestions.length > 0 && answers.length !== savedQuestions.length) {
@@ -214,6 +225,68 @@ export function VaultPinGate() {
     ]
   );
 
+  async function handleSendResetEmail() {
+    setError(null);
+    setEmailSending(true);
+    try {
+      const res = await fetch("/api/vault/pin", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "request_email_reset" }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        setError(j.error + (j.hint ? ` — ${j.hint}` : ""));
+        return;
+      }
+      setEmailSentTo(j.sentTo || user?.email || "your email");
+      showToast(`Reset link & code sent to ${j.sentTo || "your email"}!`);
+    } catch {
+      setError("Network error while sending reset email.");
+    } finally {
+      setEmailSending(false);
+    }
+  }
+
+  async function handleEmailCodeReset(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!/^\d{6}$/.test(emailCode.replace(/\D/g, ""))) {
+      setError("Enter the 6-digit code sent to your email.");
+      return;
+    }
+    if (!/^\d{6}$/.test(emailNewPin) || emailNewPin !== emailConfirmPin) {
+      setError("Enter and confirm a matching 6-digit new PIN.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/vault/pin", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reset_via_email",
+          code: emailCode.replace(/\D/g, ""),
+          newPin: emailNewPin,
+          confirmPin: emailConfirmPin,
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        setError(j.error || "Could not verify email reset code.");
+        return;
+      }
+      setPinStatus(j.pinStatus);
+      showToast("Vault PIN reset via Email & unlocked!");
+    } catch {
+      setError("Network error while resetting PIN.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSecurityQuestionsReset(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -358,7 +431,162 @@ export function VaultPinGate() {
             </div>
           )}
 
-          {hasQuestions ? (
+          {/* Method Switcher: Reset via Email vs Security Questions */}
+          <div className="vault-inset grid grid-cols-2 gap-1.5 rounded-2xl p-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setForgotTab("email");
+                setError(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
+                forgotTab === "email"
+                  ? "bg-amber-500 text-zinc-950 shadow-sm"
+                  : "vault-text-secondary hover:text-amber-500"
+              }`}
+            >
+              <Mail className="h-3.5 w-3.5" />
+              Email Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setForgotTab("questions");
+                setError(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
+                forgotTab === "questions"
+                  ? "bg-amber-500 text-zinc-950 shadow-sm"
+                  : "vault-text-secondary hover:text-amber-500"
+              }`}
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              Security Qs
+            </button>
+          </div>
+
+          {forgotTab === "email" ? (
+            <div className="space-y-3">
+              {!emailResetReady ? (
+                <div className="vault-inset space-y-2 rounded-2xl p-4 text-xs">
+                  <div className="vault-text-primary font-extrabold">
+                    Email Reset Not Configured Yet
+                  </div>
+                  <p className="vault-text-muted text-[11px] leading-relaxed">
+                    Add <code>SSE_EMAIL_CLIENT_ID</code> and{" "}
+                    <code>SSE_EMAIL_CLIENT_SECRET</code> from SSE Accounts
+                    Developers → Email API in Vercel to enable email reset links
+                    &amp; codes.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="vault-inset space-y-2.5 rounded-2xl p-3.5 text-xs">
+                    <p className="vault-text-secondary text-[11px] leading-relaxed">
+                      We&apos;ll send a <strong>1-click reset link</strong> and a{" "}
+                      <strong>6-digit code</strong> to{" "}
+                      <strong className="font-mono text-amber-500">
+                        {emailSentTo || user?.email}
+                      </strong>{" "}
+                      (valid for 15 minutes).
+                    </p>
+                    <button
+                      type="button"
+                      disabled={emailSending}
+                      onClick={() => void handleSendResetEmail()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 py-2.5 text-xs font-extrabold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                    >
+                      {emailSending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5" />
+                      )}
+                      {emailSentTo ? "Resend Reset Email" : "Send Reset Link & Code"}
+                    </button>
+                  </div>
+
+                  {emailSentTo && (
+                    <form onSubmit={handleEmailCodeReset} className="space-y-3">
+                      <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px] font-semibold text-emerald-500">
+                        Email sent to {emailSentTo}! Click the link in your inbox{" "}
+                        <strong>or</strong> enter the 6-digit code below:
+                      </div>
+                      <div>
+                        <label className="vault-text-secondary mb-1 block text-[11px] font-bold">
+                          6-Digit Email Code
+                        </label>
+                        <input
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          value={emailCode}
+                          onChange={(e) =>
+                            setEmailCode(
+                              e.target.value.replace(/\D/g, "").slice(0, 6)
+                            )
+                          }
+                          placeholder="123456"
+                          className="vault-input w-full rounded-xl px-3.5 py-2.5 text-center font-mono text-sm tracking-[0.35em]"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="vault-text-secondary mb-1 block text-[11px] font-bold">
+                            New 6-Digit PIN
+                          </label>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={6}
+                            required
+                            value={emailNewPin}
+                            onChange={(e) =>
+                              setEmailNewPin(
+                                e.target.value.replace(/\D/g, "").slice(0, 6)
+                              )
+                            }
+                            placeholder="••••••"
+                            className="vault-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs tracking-widest"
+                          />
+                        </div>
+                        <div>
+                          <label className="vault-text-secondary mb-1 block text-[11px] font-bold">
+                            Confirm PIN
+                          </label>
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={6}
+                            required
+                            value={emailConfirmPin}
+                            onChange={(e) =>
+                              setEmailConfirmPin(
+                                e.target.value.replace(/\D/g, "").slice(0, 6)
+                              )
+                            }
+                            placeholder="••••••"
+                            className="vault-input w-full rounded-xl px-3.5 py-2.5 font-mono text-xs tracking-widest"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3 text-xs font-extrabold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        {busy ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ShieldCheck className="h-4 w-4" />
+                        )}
+                        Verify Code &amp; Reset PIN
+                      </button>
+                    </form>
+                  )}
+                </>
+              )}
+            </div>
+          ) : hasQuestions ? (
             <form onSubmit={handleSecurityQuestionsReset} className="space-y-3">
               <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-[11px] font-semibold text-amber-500">
                 Note: Security question fields are <strong>not case-sensitive</strong>{" "}

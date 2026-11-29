@@ -95,6 +95,11 @@ export const api = {
   },
   importEntries: (body: unknown) =>
     request<any>("/api/vault/import", { method: "POST", body: JSON.stringify(body) }),
+  testEmail: () =>
+    request<{ ok: boolean; sentTo: string; from: string; provider: string }>(
+      "/api/vault/email-test",
+      { method: "POST", body: "{}" }
+    ),
   autoCategorize: (forceAll = true) =>
     request<{ ok: boolean; scannedCount: number; updatedCount: number }>(
       "/api/vault/auto-categorize",

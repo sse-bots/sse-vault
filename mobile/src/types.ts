@@ -113,6 +113,8 @@ export interface PinStatus {
   hasSecurityQuestions?: boolean;
   securityQuestions?: string[];
   canResetPin?: boolean;
+  emailAlertsConfigured?: boolean;
+  emailAlertsEnabled?: boolean;
 }
 
 export interface VaultUser {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { headers } from "next/headers";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { requireUnlockedVaultSession } from "@/lib/vault-pin";
@@ -7,9 +8,38 @@ import { serializeVaultDoc } from "@/lib/vault-serializer";
 import { serializeVaultItemsToCsv } from "@/lib/import-parser";
 import { encryptVaultBackup } from "@/lib/backup-crypto";
 import { logVaultActivity } from "@/lib/activity";
+import { sendVaultExportAlertEmail } from "@/lib/sse-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+async function maybeSendExportAlert(params: {
+  userId: string;
+  email: string;
+  name: string;
+  format: string;
+  count: number;
+}) {
+  try {
+    const { vaultPinConfigs } = await getVaultCollections();
+    const cfg = await vaultPinConfigs.findOne({ ownerUserId: params.userId });
+    if (cfg?.emailAlertsEnabled === false) return;
+    const h = await headers().catch(() => null);
+    const clientLabel =
+      h?.get("x-sse-client") === "native"
+        ? "SSE Vault Android App"
+        : "SSE Vault Web Browser";
+    void sendVaultExportAlertEmail({
+      to: params.email,
+      name: params.name,
+      format: params.format,
+      count: params.count,
+      clientLabel,
+    });
+  } catch {
+    /* non-fatal */
+  }
+}
 
 async function loadExportEntries(ownerUserId: string, rawIds?: string[]) {
   const { vaultItems } = await getVaultCollections();
@@ -48,6 +78,13 @@ export async function GET(req: Request) {
     "export",
     `Exported ${serialized.length} item(s) as ${format.toUpperCase()}`
   );
+  void maybeSendExportAlert({
+    userId: ctx.userId,
+    email: ctx.email,
+    name: ctx.name,
+    format,
+    count: serialized.length,
+  });
 
   if (format === "csv") {
     const csv = serializeVaultItemsToCsv(serialized);
@@ -113,6 +150,13 @@ export async function POST(req: Request) {
     "export",
     `Exported ${serialized.length} item(s) as encrypted .ssevault backup`
   );
+  void maybeSendExportAlert({
+    userId: ctx.userId,
+    email: ctx.email,
+    name: ctx.name,
+    format: "encrypted .ssevault",
+    count: serialized.length,
+  });
 
   return new NextResponse(JSON.stringify(envelope, null, 2), {
     status: 200,
