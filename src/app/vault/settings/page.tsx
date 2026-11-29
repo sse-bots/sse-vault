@@ -10,6 +10,8 @@ import {
   ExternalLink,
   Fingerprint,
   HelpCircle,
+  Mail,
+  Send,
   Wand2,
   Smartphone,
   Trash2,
@@ -142,6 +144,8 @@ export default function VaultSettingsPage() {
   const [sqSaving, setSqSaving] = useState(false);
   const [sqMsg, setSqMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [autoCatBusy, setAutoCatBusy] = useState(false);
+  const [emailAlertsBusy, setEmailAlertsBusy] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
 
   useEffect(() => {
     if (pinStatus?.securityQuestions && pinStatus.securityQuestions.length >= 2) {
@@ -185,6 +189,52 @@ export default function VaultSettingsPage() {
       setSqMsg({ type: "err", text: "Network error while saving security questions." });
     } finally {
       setSqSaving(false);
+    }
+  }
+
+  async function handleToggleEmailAlerts(nextVal: boolean) {
+    setEmailAlertsBusy(true);
+    try {
+      const res = await fetch("/api/vault/pin", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "preferences",
+          emailAlertsEnabled: nextVal,
+        }),
+      });
+      const j = await res.json();
+      if (res.ok && j.pinStatus) {
+        setPinStatus(j.pinStatus);
+        showToast(
+          nextVal
+            ? "Security alert emails enabled."
+            : "Security alert emails muted."
+        );
+      }
+    } finally {
+      setEmailAlertsBusy(false);
+    }
+  }
+
+  async function handleSendTestEmail() {
+    setTestingEmail(true);
+    try {
+      const res = await fetch("/api/vault/email-test", {
+        method: "POST",
+        credentials: "include",
+      });
+      const j = await res.json();
+      if (!res.ok) {
+        showToast(j.error || "Could not send test email.");
+        return;
+      }
+      showToast(`Test email sent to ${j.sentTo} as "${j.from}"!`);
+    } catch {
+      showToast("Network error while sending test email.");
+    } finally {
+      setTestingEmail(false);
     }
   }
 
@@ -938,6 +988,74 @@ export default function VaultSettingsPage() {
           />
         </label>
 
+
+        {/* Email PIN Reset & Security Alerts (Powered by SSE Accounts /api/email) */}
+        <div className="vault-inset space-y-3 rounded-2xl p-4">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3">
+              <Mail className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                  <span className="vault-text-primary">
+                    Email PIN Reset &amp; Security Alerts
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      pinStatus?.emailAlertsConfigured
+                        ? "bg-emerald-500/15 text-emerald-500"
+                        : "bg-amber-500/15 text-amber-500"
+                    }`}
+                  >
+                    {pinStatus?.emailAlertsConfigured
+                      ? "Connected via SSE Accounts"
+                      : "Env Setup Needed"}
+                  </span>
+                </div>
+                <p className="vault-text-muted mt-0.5 text-[11px] leading-relaxed">
+                  {pinStatus?.emailAlertsConfigured
+                    ? "Sends email PIN reset links/codes, 5-wrong-PIN lockout alerts, PIN change confirmations, and backup export notices as SSE Vault."
+                    : "Generate an SSE Vault client in SSE Accounts → Developers → Email API and add SSE_EMAIL_CLIENT_ID & SSE_EMAIL_CLIENT_SECRET in Vercel."}
+                </p>
+              </div>
+            </div>
+
+            {pinStatus?.emailAlertsConfigured && (
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={emailAlertsBusy}
+                  onClick={() =>
+                    void handleToggleEmailAlerts(
+                      !(pinStatus?.emailAlertsEnabled !== false)
+                    )
+                  }
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                    pinStatus?.emailAlertsEnabled !== false
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-500"
+                      : "vault-card vault-text-muted"
+                  }`}
+                >
+                  {pinStatus?.emailAlertsEnabled !== false
+                    ? "Alerts: ON"
+                    : "Alerts: OFF"}
+                </button>
+                <button
+                  type="button"
+                  disabled={testingEmail}
+                  onClick={() => void handleSendTestEmail()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-extrabold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {testingEmail ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Test Email
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
 
         {/* Forgot PIN Security Questions Setup (Case-Insensitive!) */}
         <form onSubmit={handleSaveSecurityQuestions} className="vault-inset space-y-3 rounded-2xl p-4">

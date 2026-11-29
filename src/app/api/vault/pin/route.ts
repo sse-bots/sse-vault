@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
+import { headers } from "next/headers";
 import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import { getVaultSession } from "@/lib/session";
 import { getVaultCollections } from "@/lib/mongodb";
 import {
+  EMAIL_RESET_TTL_MINUTES,
   LOCKOUT_MS,
   MAX_FAILED_ATTEMPTS,
   RESET_WINDOW_MS,
   applyPinUnlockCookie,
   clearPinUnlockCookie,
+  consumeEmailPinResetCode,
+  consumeEmailPinResetToken,
+  createEmailPinResetRecord,
   getVaultPinStatus,
   hashSecurityAnswer,
   hashVaultPin,
@@ -18,6 +23,13 @@ import {
   verifyVaultPinHash,
   type StoredSecurityQuestion,
 } from "@/lib/vault-pin";
+import {
+  isSseEmailConfigured,
+  maskEmailAddress,
+  sendPinChangedEmail,
+  sendPinResetEmail,
+  sendWrongPinAlertEmail,
+} from "@/lib/sse-email";
 import { logVaultActivity } from "@/lib/activity";
 
 export const runtime = "nodejs";
@@ -68,11 +80,22 @@ const pinActionSchema = z.discriminatedUnion("action", [
     confirmPin: sixDigitSchema,
   }),
   z.object({
+    action: z.literal("request_email_reset"),
+  }),
+  z.object({
+    action: z.literal("reset_via_email"),
+    code: z.string().trim().max(16).optional(),
+    token: z.string().trim().max(256).optional(),
+    newPin: sixDigitSchema,
+    confirmPin: sixDigitSchema,
+  }),
+  z.object({
     action: z.literal("lock"),
   }),
   z.object({
     action: z.literal("preferences"),
-    autoLockMinutes: z.number().int(),
+    autoLockMinutes: z.number().int().optional(),
+    emailAlertsEnabled: z.boolean().optional(),
   }),
 ]);
 
@@ -111,6 +134,11 @@ export async function POST(req: Request) {
 
   const { vaultPinConfigs } = await getVaultCollections();
   const data = parsed.data;
+  const reqHeaders = await headers().catch(() => null);
+  const clientLabel =
+    reqHeaders?.get("x-sse-client") === "native"
+      ? "SSE Vault Android App"
+      : "SSE Vault Web Browser";
 
   if (data.action === "lock") {
     const res = NextResponse.json(
@@ -188,6 +216,8 @@ export async function POST(req: Request) {
         lockedUntil: null,
         hasSecurityQuestions: storedQuestions.length >= 2,
         securityQuestions: storedQuestions.map((q) => q.question),
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: true,
       },
     };
     const res = NextResponse.json(
@@ -315,6 +345,17 @@ export async function POST(req: Request) {
         "Failed security question verification during PIN reset"
       );
 
+      if (shouldLock && existing.emailAlertsEnabled !== false && ctx.email) {
+        void sendWrongPinAlertEmail({
+          to: ctx.email,
+          name: ctx.name,
+          attempts: MAX_FAILED_ATTEMPTS,
+          clientLabel,
+          reason:
+            "There were 5 failed Security Question recovery attempts on your SSE Vault.",
+        });
+      }
+
       return NextResponse.json(
         {
           error: shouldLock
@@ -350,6 +391,14 @@ export async function POST(req: Request) {
       "pin_reset",
       "Reset 6-digit Vault PIN using Security Questions"
     );
+    if (existing.emailAlertsEnabled !== false && ctx.email) {
+      void sendPinChangedEmail({
+        to: ctx.email,
+        name: ctx.name,
+        methodLabel: "Reset via Security Questions",
+        clientLabel,
+      });
+    }
 
     const nativeToken = await nativePinTokenFor({
       userId: ctx.userId,
@@ -367,6 +416,193 @@ export async function POST(req: Request) {
         hasSecurityQuestions: true,
         securityQuestions: savedQs.map((q) => q.question),
         canResetPin: false,
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: existing.emailAlertsEnabled !== false,
+      },
+    };
+    const res = NextResponse.json(
+      nativeToken ? { ...resJson, pinToken: nativeToken } : resJson,
+      { headers: NO_CACHE }
+    );
+    applyPinUnlockCookie(res, {
+      userId: ctx.userId,
+      pinVersion: nextVersion,
+      autoLockMinutes,
+    });
+    return res;
+  }
+
+  // 3B. REQUEST EMAIL PIN RESET (SENDS BOTH CLICKABLE LINK + 6-DIGIT CODE)
+  if (data.action === "request_email_reset") {
+    if (!existing?.pinHash) {
+      return NextResponse.json(
+        { error: "No Vault PIN is set yet." },
+        { status: 400, headers: NO_CACHE }
+      );
+    }
+    if (!isSseEmailConfigured()) {
+      return NextResponse.json(
+        {
+          error:
+            "Email reset is not configured yet. Add SSE_EMAIL_CLIENT_ID and SSE_EMAIL_CLIENT_SECRET in Vercel.",
+        },
+        { status: 503, headers: NO_CACHE }
+      );
+    }
+    if (!ctx.email || !ctx.email.includes("@") || ctx.email.endsWith(".local")) {
+      return NextResponse.json(
+        { error: "Your SSE Account does not have a deliverable email address." },
+        { status: 400, headers: NO_CACHE }
+      );
+    }
+
+    const created = await createEmailPinResetRecord({
+      ownerUserId: ctx.userId,
+      email: ctx.email,
+    });
+    if (!created.ok) {
+      return NextResponse.json(
+        {
+          error: `Please wait ${created.retryAfterSec}s before requesting another reset email.`,
+          retryAfterSec: created.retryAfterSec,
+        },
+        { status: 429, headers: NO_CACHE }
+      );
+    }
+
+    const sent = await sendPinResetEmail({
+      to: ctx.email,
+      name: ctx.name,
+      code: created.code,
+      token: created.token,
+      expiresMinutes: EMAIL_RESET_TTL_MINUTES,
+    });
+    if (!sent.ok) {
+      return NextResponse.json(
+        {
+          error: sent.error || "Could not send PIN reset email.",
+          hint: sent.hint || null,
+        },
+        { status: 502, headers: NO_CACHE }
+      );
+    }
+
+    await logVaultActivity(
+      ctx.userId,
+      "pin_reset_requested",
+      `Sent PIN reset email to ${maskEmailAddress(ctx.email)}`
+    );
+
+    return NextResponse.json(
+      {
+        ok: true,
+        sentTo: maskEmailAddress(ctx.email),
+        expiresMinutes: EMAIL_RESET_TTL_MINUTES,
+      },
+      { headers: NO_CACHE }
+    );
+  }
+
+  // 3C. RESET PIN VIA EMAIL 6-DIGIT CODE OR URL TOKEN
+  if (data.action === "reset_via_email") {
+    if (!existing?.pinHash) {
+      return NextResponse.json(
+        { error: "No Vault PIN is configured yet." },
+        { status: 400, headers: NO_CACHE }
+      );
+    }
+    if (data.newPin !== data.confirmPin) {
+      return NextResponse.json(
+        { error: "New PINs do not match." },
+        { status: 400, headers: NO_CACHE }
+      );
+    }
+
+    if (data.token && data.token.trim()) {
+      const check = await consumeEmailPinResetToken(data.token);
+      if (!check.ok || check.ownerUserId !== ctx.userId) {
+        return NextResponse.json(
+          { error: check.ok ? "This reset link belongs to a different account." : check.error },
+          { status: 400, headers: NO_CACHE }
+        );
+      }
+    } else if (data.code && data.code.trim()) {
+      const check = await consumeEmailPinResetCode({
+        ownerUserId: ctx.userId,
+        code: data.code,
+      });
+      if (!check.ok) {
+        return NextResponse.json(
+          { error: check.error },
+          { status: 401, headers: NO_CACHE }
+        );
+      }
+    } else {
+      return NextResponse.json(
+        { error: "Enter the 6-digit verification code sent to your email." },
+        { status: 400, headers: NO_CACHE }
+      );
+    }
+
+    const { hash, salt } = hashVaultPin(data.newPin);
+    const nextVersion = Number(existing.pinVersion || 0) + 1;
+    const autoLockMinutes = sanitizeAutoLockMinutes(existing.autoLockMinutes ?? 1);
+    const alertsOn = existing.emailAlertsEnabled !== false;
+
+    await vaultPinConfigs.updateOne(
+      { ownerUserId: ctx.userId },
+      {
+        $set: {
+          pinHash: hash,
+          pinSalt: salt,
+          pinVersion: nextVersion,
+          autoLockMinutes,
+          failedAttempts: 0,
+          lockedUntil: null,
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    await logVaultActivity(
+      ctx.userId,
+      "pin_reset",
+      "Reset 6-digit Vault PIN via Email verification"
+    );
+
+    if (alertsOn && ctx.email) {
+      void sendPinChangedEmail({
+        to: ctx.email,
+        name: ctx.name,
+        methodLabel: "Reset via Email Link / Code",
+        clientLabel,
+      });
+    }
+
+    const savedQs: StoredSecurityQuestion[] = Array.isArray(
+      existing.securityQuestions
+    )
+      ? (existing.securityQuestions as StoredSecurityQuestion[])
+      : [];
+
+    const nativeToken = await nativePinTokenFor({
+      userId: ctx.userId,
+      pinVersion: nextVersion,
+      autoLockMinutes,
+    });
+    const resJson = {
+      ok: true,
+      pinStatus: {
+        hasPin: true,
+        unlocked: true,
+        autoLockMinutes,
+        failedAttempts: 0,
+        lockedUntil: null,
+        hasSecurityQuestions: savedQs.length >= 2,
+        securityQuestions: savedQs.map((q) => q.question),
+        canResetPin: false,
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: alertsOn,
       },
     };
     const res = NextResponse.json(
@@ -435,6 +671,14 @@ export async function POST(req: Request) {
       "pin_reset",
       "Reset 6-digit Vault PIN via SSE Accounts verification"
     );
+    if (existing?.emailAlertsEnabled !== false && ctx.email) {
+      void sendPinChangedEmail({
+        to: ctx.email,
+        name: ctx.name,
+        methodLabel: "Reset via SSE Accounts Re-Authentication",
+        clientLabel,
+      });
+    }
 
     const savedQs: StoredSecurityQuestion[] = Array.isArray(
       existing?.securityQuestions
@@ -458,6 +702,8 @@ export async function POST(req: Request) {
         hasSecurityQuestions: savedQs.length >= 2,
         securityQuestions: savedQs.map((q) => q.question),
         canResetPin: false,
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: existing?.emailAlertsEnabled !== false,
       },
     };
     const res = NextResponse.json(
@@ -537,6 +783,15 @@ export async function POST(req: Request) {
           : `Failed Vault PIN attempt (${nextFails}/${MAX_FAILED_ATTEMPTS})`
       );
 
+      if (shouldLock && existing.emailAlertsEnabled !== false && ctx.email) {
+        void sendWrongPinAlertEmail({
+          to: ctx.email,
+          name: ctx.name,
+          attempts: MAX_FAILED_ATTEMPTS,
+          clientLabel,
+        });
+      }
+
       return NextResponse.json(
         {
           error: shouldLock
@@ -582,6 +837,8 @@ export async function POST(req: Request) {
         lockedUntil: null,
         hasSecurityQuestions: savedQs.length >= 2,
         securityQuestions: savedQs.map((q) => q.question),
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: existing.emailAlertsEnabled !== false,
       },
     };
     const res = NextResponse.json(
@@ -643,6 +900,14 @@ export async function POST(req: Request) {
     );
 
     await logVaultActivity(ctx.userId, "pin_change", "Changed 6-digit Vault PIN");
+    if (existing.emailAlertsEnabled !== false && ctx.email) {
+      void sendPinChangedEmail({
+        to: ctx.email,
+        name: ctx.name,
+        methodLabel: "Changed from Vault Settings",
+        clientLabel,
+      });
+    }
 
     const nativeToken = await nativePinTokenFor({
       userId: ctx.userId,
@@ -659,6 +924,8 @@ export async function POST(req: Request) {
         lockedUntil: null,
         hasSecurityQuestions: savedQs.length >= 2,
         securityQuestions: savedQs.map((q) => q.question),
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled: existing.emailAlertsEnabled !== false,
       },
     };
     const res = NextResponse.json(
@@ -682,10 +949,24 @@ export async function POST(req: Request) {
         { status: 423, headers: NO_CACHE }
       );
     }
-    const autoLockMinutes = sanitizeAutoLockMinutes(data.autoLockMinutes);
+    const autoLockMinutes =
+      data.autoLockMinutes !== undefined
+        ? sanitizeAutoLockMinutes(data.autoLockMinutes)
+        : sanitizeAutoLockMinutes(existing.autoLockMinutes ?? 1);
+    const emailAlertsEnabled =
+      data.emailAlertsEnabled !== undefined
+        ? data.emailAlertsEnabled
+        : existing.emailAlertsEnabled !== false;
+
     await vaultPinConfigs.updateOne(
       { ownerUserId: ctx.userId },
-      { $set: { autoLockMinutes, updatedAt: new Date() } }
+      {
+        $set: {
+          autoLockMinutes,
+          emailAlertsEnabled,
+          updatedAt: new Date(),
+        },
+      }
     );
 
     const pinVersion = Number(existing.pinVersion || 1);
@@ -704,6 +985,8 @@ export async function POST(req: Request) {
         lockedUntil: null,
         hasSecurityQuestions: savedQs.length >= 2,
         securityQuestions: savedQs.map((q) => q.question),
+        emailAlertsConfigured: isSseEmailConfigured(),
+        emailAlertsEnabled,
       },
     };
     const res = NextResponse.json(

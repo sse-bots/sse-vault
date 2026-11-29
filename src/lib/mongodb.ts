@@ -59,5 +59,6 @@ export async function getVaultCollections() {
     vaultPinConfigs: db.collection<Document>("vault_pin_configs"),
     vaultActivityLogs: db.collection<Document>("vault_activity_logs"),
     vaultShares: db.collection<Document>("vault_shares"),
+    vaultPinResets: db.collection<Document>("vault_pin_resets"),
   };
 }

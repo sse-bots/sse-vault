@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "./auth";
 import { getVaultCollections } from "./mongodb";
 import { getVaultSession, type VaultUserSession } from "./session";
+import { isSseEmailConfigured } from "./sse-email";
 
 export const PIN_COOKIE_NAME = "sse_vault_pin_unlock";
 const MAX_FAILED_ATTEMPTS = 5;
@@ -28,6 +29,8 @@ export interface VaultPinStatus {
   hasSecurityQuestions?: boolean;
   securityQuestions?: string[];
   canResetPin?: boolean;
+  emailAlertsConfigured?: boolean;
+  emailAlertsEnabled?: boolean;
 }
 
 function getSigningSecret(): string {
@@ -217,6 +220,8 @@ export async function getVaultPinStatus(
       hasSecurityQuestions: false,
       securityQuestions: [],
       canResetPin,
+      emailAlertsConfigured: isSseEmailConfigured(),
+      emailAlertsEnabled: true,
     };
   }
 
@@ -265,6 +270,8 @@ export async function getVaultPinStatus(
     hasSecurityQuestions: questionTexts.length >= 2,
     securityQuestions: questionTexts,
     canResetPin,
+    emailAlertsConfigured: isSseEmailConfigured(),
+    emailAlertsEnabled: doc.emailAlertsEnabled !== false,
   };
 }
 
@@ -318,4 +325,186 @@ export async function nativePinTokenFor(params: {
     return undefined;
   }
   return signPinUnlockToken(params).token;
+}
+
+export const EMAIL_RESET_TTL_MINUTES = 15;
+export const EMAIL_RESET_COOLDOWN_MS = 60 * 1000;
+const MAX_EMAIL_RESET_CODE_ATTEMPTS = 5;
+
+let pinResetTtlReady: Promise<void> | null = null;
+
+async function ensurePinResetTtlIndex(): Promise<void> {
+  if (!pinResetTtlReady) {
+    pinResetTtlReady = (async () => {
+      try {
+        const { vaultPinResets } = await getVaultCollections();
+        await vaultPinResets.createIndex(
+          { expiresAt: 1 },
+          { name: "vault_pin_resets_ttl", expireAfterSeconds: 0 }
+        );
+      } catch {
+        /* ignore if index already exists */
+      }
+    })();
+  }
+  await pinResetTtlReady;
+}
+
+export function hashResetToken(token: string): string {
+  return crypto.createHash("sha256").update(token.trim(), "utf8").digest("hex");
+}
+
+export async function createEmailPinResetRecord(params: {
+  ownerUserId: string;
+  email: string;
+}): Promise<
+  | { ok: true; token: string; code: string; expiresAt: Date }
+  | { ok: false; retryAfterSec: number }
+> {
+  await ensurePinResetTtlIndex();
+  const { vaultPinResets } = await getVaultCollections();
+
+  // Rate limit: max 1 reset email per 60s per account
+  const latest = await vaultPinResets.findOne(
+    { ownerUserId: params.ownerUserId },
+    { sort: { createdAt: -1 } }
+  );
+  if (latest?.createdAt) {
+    const elapsed = Date.now() - new Date(latest.createdAt as string | Date).getTime();
+    if (elapsed < EMAIL_RESET_COOLDOWN_MS) {
+      return {
+        ok: false,
+        retryAfterSec: Math.max(1, Math.ceil((EMAIL_RESET_COOLDOWN_MS - elapsed) / 1000)),
+      };
+    }
+  }
+
+  // Replace any older active reset tokens for this user
+  await vaultPinResets.deleteMany({ ownerUserId: params.ownerUserId });
+
+  const token = crypto.randomBytes(32).toString("base64url");
+  const code = String(crypto.randomInt(100000, 1000000));
+  const tokenHash = hashResetToken(token);
+  const { hash: codeHash, salt: codeSalt } = hashVaultPin(code);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + EMAIL_RESET_TTL_MINUTES * 60 * 1000);
+
+  await vaultPinResets.insertOne({
+    ownerUserId: params.ownerUserId,
+    email: params.email.trim().toLowerCase(),
+    tokenHash,
+    codeHash,
+    codeSalt,
+    attempts: 0,
+    createdAt: now,
+    expiresAt,
+  });
+
+  return { ok: true, token, code, expiresAt };
+}
+
+export async function inspectEmailPinResetToken(token: string): Promise<{
+  valid: boolean;
+  email?: string;
+  expiresAt?: string;
+}> {
+  const clean = (token || "").trim();
+  if (clean.length < 20) return { valid: false };
+  await ensurePinResetTtlIndex();
+  const { vaultPinResets } = await getVaultCollections();
+  const doc = await vaultPinResets.findOne({ tokenHash: hashResetToken(clean) });
+  if (!doc || new Date(doc.expiresAt as string | Date).getTime() <= Date.now()) {
+    if (doc) await vaultPinResets.deleteOne({ _id: doc._id }).catch(() => {});
+    return { valid: false };
+  }
+  return {
+    valid: true,
+    email: String(doc.email || ""),
+    expiresAt: new Date(doc.expiresAt as string | Date).toISOString(),
+  };
+}
+
+/**
+ * Atomically consumes a URL token (single-use) and returns ownerUserId + email.
+ */
+export async function consumeEmailPinResetToken(token: string): Promise<
+  | { ok: true; ownerUserId: string; email: string }
+  | { ok: false; error: string }
+> {
+  const clean = (token || "").trim();
+  if (clean.length < 20) {
+    return { ok: false, error: "This PIN reset link is invalid or has expired." };
+  }
+  await ensurePinResetTtlIndex();
+  const { vaultPinResets } = await getVaultCollections();
+  const doc = await vaultPinResets.findOneAndDelete({
+    tokenHash: hashResetToken(clean),
+    expiresAt: { $gt: new Date() },
+  });
+  if (!doc) {
+    return {
+      ok: false,
+      error: "This PIN reset link has expired or was already used. Request a new one from SSE Vault.",
+    };
+  }
+  return {
+    ok: true,
+    ownerUserId: String(doc.ownerUserId),
+    email: String(doc.email || ""),
+  };
+}
+
+/**
+ * Verifies & consumes a 6-digit email verification code for a signed-in user.
+ */
+export async function consumeEmailPinResetCode(params: {
+  ownerUserId: string;
+  code: string;
+}): Promise<
+  | { ok: true; email: string }
+  | { ok: false; error: string }
+> {
+  await ensurePinResetTtlIndex();
+  const { vaultPinResets } = await getVaultCollections();
+  const doc = await vaultPinResets.findOne(
+    { ownerUserId: params.ownerUserId, expiresAt: { $gt: new Date() } },
+    { sort: { createdAt: -1 } }
+  );
+  if (!doc || !doc.codeHash || !doc.codeSalt) {
+    return {
+      ok: false,
+      error: "Reset code expired or not requested yet. Tap Send Reset Email to get a fresh code.",
+    };
+  }
+
+  const cleanCode = (params.code || "").replace(/\D/g, "").trim();
+  const matched =
+    cleanCode.length === 6 &&
+    verifyVaultPinHash(cleanCode, String(doc.codeHash), String(doc.codeSalt));
+
+  if (!matched) {
+    const nextAttempts = Number(doc.attempts || 0) + 1;
+    if (nextAttempts >= MAX_EMAIL_RESET_CODE_ATTEMPTS) {
+      await vaultPinResets.deleteOne({ _id: doc._id }).catch(() => {});
+      return {
+        ok: false,
+        error: "Too many wrong reset codes. This code has been invalidated — please request a new email.",
+      };
+    }
+    await vaultPinResets.updateOne(
+      { _id: doc._id },
+      { $set: { attempts: nextAttempts } }
+    );
+    return {
+      ok: false,
+      error: `Incorrect email verification code. ${MAX_EMAIL_RESET_CODE_ATTEMPTS - nextAttempts} attempt(s) left.`,
+    };
+  }
+
+  // Atomic delete so code cannot be replayed
+  const deleted = await vaultPinResets.findOneAndDelete({ _id: doc._id });
+  if (!deleted) {
+    return { ok: false, error: "Reset code was already used." };
+  }
+  return { ok: true, email: String(doc.email || "") };
 }

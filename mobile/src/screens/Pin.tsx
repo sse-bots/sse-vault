@@ -118,6 +118,8 @@ export default function PinScreen() {
     resetPin,
     startPinReset,
     resetPinWithQuestions,
+    requestEmailPinReset,
+    resetPinWithEmail,
     unlock,
     unlockWithBiometrics,
     bioEnabled,
@@ -146,6 +148,10 @@ export default function PinScreen() {
   const [sqNewPin, setSqNewPin] = useState("");
   const [sqConfirmPin, setSqConfirmPin] = useState("");
   const [forgotErr, setForgotErr] = useState<string | null>(null);
+  const [emailSentTo, setEmailSentTo] = useState<string | null>(null);
+  const [emailCode, setEmailCode] = useState("");
+  const [emailNewPin, setEmailNewPin] = useState("");
+  const [emailConfirmPin, setEmailConfirmPin] = useState("");
 
   useEffect(() => {
     if (savedQuestions.length > 0 && answers.length !== savedQuestions.length) {
@@ -185,6 +191,38 @@ export default function PinScreen() {
     } else {
       const ok = await unlock(next);
       if (!ok) setPin("");
+    }
+  };
+
+  const handleSendResetEmail = async () => {
+    setForgotErr(null);
+    clearError();
+    const res = await requestEmailPinReset();
+    if (!res.ok) {
+      setForgotErr(res.error || "Could not send reset email.");
+      return;
+    }
+    setEmailSentTo(res.sentTo || user?.email || "your email");
+  };
+
+  const handleEmailCodeReset = async () => {
+    setForgotErr(null);
+    clearError();
+    if (!/^\d{6}$/.test(emailCode.replace(/\D/g, ""))) {
+      setForgotErr("Enter the 6-digit verification code from your email.");
+      return;
+    }
+    if (!/^\d{6}$/.test(emailNewPin) || emailNewPin !== emailConfirmPin) {
+      setForgotErr("Enter and confirm a matching 6-digit new PIN.");
+      return;
+    }
+    const ok = await resetPinWithEmail(emailCode, emailNewPin, emailConfirmPin);
+    if (ok) {
+      setForgotOpen(false);
+      setEmailSentTo(null);
+      setEmailCode("");
+      setEmailNewPin("");
+      setEmailConfirmPin("");
     }
   };
 
@@ -346,6 +384,74 @@ export default function PinScreen() {
                 </Text>
               </View>
             ) : null}
+
+            {/* Option 1: Email PIN Reset (Link + 6-Digit Code) */}
+            <Card style={{ gap: 10 }}>
+              <Text style={{ color: c.text, fontSize: 15, fontWeight: "800" }}>
+                Reset via Email
+              </Text>
+              <Text style={{ color: c.muted, fontSize: 12, lineHeight: 18 }}>
+                {pinStatus?.emailAlertsConfigured
+                  ? `Send a 6-digit reset code & clickable link to ${emailSentTo || user?.email || "your SSE Account email"} (valid 15 min).`
+                  : "Add SSE_EMAIL_CLIENT_ID & SSE_EMAIL_CLIENT_SECRET in Vercel to enable email resets."}
+              </Text>
+              {pinStatus?.emailAlertsConfigured ? (
+                <>
+                  <Button
+                    title={emailSentTo ? "Resend Reset Email" : "Send Reset Email"}
+                    icon="mail-outline"
+                    loading={busy}
+                    onPress={() => void handleSendResetEmail()}
+                    style={{ height: 44 }}
+                  />
+                  {emailSentTo ? (
+                    <View style={{ gap: 8, marginTop: 4 }}>
+                      <Text style={{ color: c.ok, fontSize: 12, fontWeight: "700" }}>
+                        Sent to {emailSentTo}! Tap the link in your email or enter the 6-digit code below:
+                      </Text>
+                      <Field
+                        label="6-DIGIT EMAIL CODE"
+                        value={emailCode}
+                        onChangeText={(v) => setEmailCode(v.replace(/\D/g, "").slice(0, 6))}
+                        keyboardType="number-pad"
+                        maxLength={6}
+                        placeholder="123456"
+                      />
+                      <View style={{ flexDirection: "row", gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <Field
+                            label="NEW 6-DIGIT PIN"
+                            value={emailNewPin}
+                            onChangeText={(v) => setEmailNewPin(v.replace(/\D/g, "").slice(0, 6))}
+                            keyboardType="number-pad"
+                            maxLength={6}
+                            secureTextEntry
+                            placeholder="••••••"
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Field
+                            label="CONFIRM PIN"
+                            value={emailConfirmPin}
+                            onChangeText={(v) => setEmailConfirmPin(v.replace(/\D/g, "").slice(0, 6))}
+                            keyboardType="number-pad"
+                            maxLength={6}
+                            secureTextEntry
+                            placeholder="••••••"
+                          />
+                        </View>
+                      </View>
+                      <Button
+                        title="Verify Code & Reset PIN"
+                        icon="shield-checkmark-outline"
+                        loading={busy}
+                        onPress={() => void handleEmailCodeReset()}
+                      />
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
+            </Card>
 
             {hasQuestions ? (
               <Card style={{ gap: 10 }}>

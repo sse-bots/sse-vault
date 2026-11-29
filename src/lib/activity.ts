@@ -9,6 +9,8 @@ export type VaultActivityEvent =
   | "pin_failed"
   | "pin_change"
   | "pin_reset"
+  | "pin_reset_requested"
+  | "email_alert"
   | "security_questions"
   | "webauthn_register"
   | "webauthn_unlock"

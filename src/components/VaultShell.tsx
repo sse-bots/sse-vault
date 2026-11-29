@@ -114,7 +114,9 @@ export function VaultShell({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const isVaultRoute = pathname === "/vault" || pathname.startsWith("/vault/");
+  const isVaultRoute =
+    (pathname === "/vault" || pathname.startsWith("/vault/")) &&
+    !pathname.startsWith("/vault/reset-pin");
   const mustShowPinGate = Boolean(
     !authLoading && user && isVaultRoute && !isVaultUnlocked
   );

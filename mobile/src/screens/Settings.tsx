@@ -58,6 +58,7 @@ export default function Settings({ onImport, onTrash }: { onImport: () => void; 
     disableBiometrics,
     setAutoLock,
     setSecurityQuestions,
+    setEmailAlerts,
     error,
     clearError,
     reconnect,
@@ -77,6 +78,7 @@ export default function Settings({ onImport, onTrash }: { onImport: () => void; 
   const [encPass, setEncPass] = useState("");
   const [encBusy, setEncBusy] = useState(false);
   const [autoCatBusy, setAutoCatBusy] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
   const [sqModal, setSqModal] = useState(false);
   const [sq1, setSq1] = useState(DEFAULT_SECURITY_QUESTIONS[0]);
   const [sq2, setSq2] = useState(DEFAULT_SECURITY_QUESTIONS[1]);

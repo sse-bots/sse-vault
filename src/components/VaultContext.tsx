@@ -38,6 +38,8 @@ export interface ClientPinStatus {
   hasSecurityQuestions?: boolean;
   securityQuestions?: string[];
   canResetPin?: boolean;
+  emailAlertsConfigured?: boolean;
+  emailAlertsEnabled?: boolean;
 }
 
 interface ModalRequest {
