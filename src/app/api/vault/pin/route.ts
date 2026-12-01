@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import { getVaultSession } from "@/lib/session";
+import { enforceVaultEndpointScope } from "@/lib/scope-enforcement";
 import { getVaultCollections } from "@/lib/mongodb";
 import {
   EMAIL_RESET_TTL_MINUTES,
@@ -99,7 +100,7 @@ const pinActionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-export async function GET() {
+export async function GET(req: Request) {
   const ctx = await getVaultSession();
   if (!ctx) {
     return NextResponse.json(
@@ -107,6 +108,8 @@ export async function GET() {
       { status: 401, headers: NO_CACHE }
     );
   }
+  const scopeGuard = await enforceVaultEndpointScope(req, ctx);
+  if (!scopeGuard.ok) return scopeGuard.response;
   const pinStatus = await getVaultPinStatus(ctx.userId);
   return NextResponse.json(
     { pinStatus, canResetPin: Boolean(pinStatus.canResetPin) },
@@ -122,6 +125,8 @@ export async function POST(req: Request) {
       { status: 401, headers: NO_CACHE }
     );
   }
+  const scopeGuard = await enforceVaultEndpointScope(req, ctx);
+  if (!scopeGuard.ok) return scopeGuard.response;
 
   const body = await req.json().catch(() => null);
   const parsed = pinActionSchema.safeParse(body);

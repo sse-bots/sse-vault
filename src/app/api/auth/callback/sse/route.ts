@@ -26,6 +26,7 @@ interface OAuthStatePayload {
   mobile?: boolean;
   pinReset?: boolean;
   redirectUri?: string;
+  requestedScopes?: string[];
   createdAt: number;
 }
 
@@ -100,6 +101,7 @@ export async function GET(req: Request) {
   const tokenData = (await tokenRes.json()) as {
     access_token?: string;
     refresh_token?: string;
+    scope?: string;
   };
   if (!tokenData.access_token) {
     return fail("SSE Accounts did not return an access token.");
@@ -165,6 +167,12 @@ export async function GET(req: Request) {
     },
     accessToken: tokenData.access_token,
     refreshToken: tokenData.refresh_token || null,
+    scopes:
+      typeof tokenData.scope === "string" && tokenData.scope.trim()
+        ? tokenData.scope.trim().split(/\s+/).filter(Boolean)
+        : Array.isArray(saved.requestedScopes) && saved.requestedScopes.length > 0
+          ? saved.requestedScopes
+          : ["openid", "profile", "email", "offline_access"],
     expiresAt: Date.now() + 1000 * 60 * 60 * 24 * 30,
     pinResetFreshAt: saved.pinReset ? Date.now() : null,
   };

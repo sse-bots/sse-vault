@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { getVaultSession } from "@/lib/session";
+import { enforceVaultEndpointScope } from "@/lib/scope-enforcement";
 import { getVaultCollections } from "@/lib/mongodb";
 import { applyPinUnlockCookie, sanitizeAutoLockMinutes } from "@/lib/vault-pin";
 import {
@@ -29,6 +30,8 @@ export async function GET(req: Request) {
   if (!ctx) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_CACHE });
   }
+  const scopeGuard = await enforceVaultEndpointScope(req, ctx);
+  if (!scopeGuard.ok) return scopeGuard.response;
 
   const { vaultPinConfigs } = await getVaultCollections();
   const doc = await vaultPinConfigs.findOne({ ownerUserId: ctx.userId });
@@ -71,6 +74,8 @@ export async function POST(req: Request) {
   if (!ctx) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: NO_CACHE });
   }
+  const scopeGuard = await enforceVaultEndpointScope(req, ctx);
+  if (!scopeGuard.ok) return scopeGuard.response;
 
   const jar = await cookies();
   const rawCh = jar.get(WEBAUTHN_CHALLENGE_COOKIE)?.value;

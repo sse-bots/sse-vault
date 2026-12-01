@@ -71,7 +71,7 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 
@@ -355,7 +355,7 @@ export async function DELETE(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 

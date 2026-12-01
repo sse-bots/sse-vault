@@ -5,8 +5,8 @@ import { migrateAndDropBetterAuthCollections } from "@/lib/legacy-auth-cleanup";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST() {
-  const guard = await requireUnlockedVaultSession();
+export async function POST(req: Request) {
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 

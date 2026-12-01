@@ -18,6 +18,7 @@ export interface StoredVaultSession {
   user: VaultSessionUser;
   accessToken: string;
   refreshToken?: string | null;
+  scopes?: string[];
   expiresAt: number;
   pinResetFreshAt?: number | null;
 }

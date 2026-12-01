@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "./auth";
 import { getVaultCollections } from "./mongodb";
 import { getVaultSession, type VaultUserSession } from "./session";
+import { enforceVaultEndpointScope } from "./scope-enforcement";
 import { isSseEmailConfigured } from "./sse-email";
 
 export const PIN_COOKIE_NAME = "sse_vault_pin_unlock";
@@ -275,7 +276,7 @@ export async function getVaultPinStatus(
   };
 }
 
-export async function requireUnlockedVaultSession(): Promise<
+export async function requireUnlockedVaultSession(req?: Request): Promise<
   | { ok: true; session: VaultUserSession }
   | { ok: false; response: NextResponse }
 > {
@@ -288,6 +289,11 @@ export async function requireUnlockedVaultSession(): Promise<
         { status: 401, headers: { "Cache-Control": "no-store" } }
       ),
     };
+  }
+
+  if (req) {
+    const scopeCheck = await enforceVaultEndpointScope(req, session);
+    if (!scopeCheck.ok) return scopeCheck;
   }
 
   const pinStatus = await getVaultPinStatus(session.userId);

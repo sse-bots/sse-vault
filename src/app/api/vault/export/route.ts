@@ -61,7 +61,7 @@ async function loadExportEntries(ownerUserId: string, rawIds?: string[]) {
 }
 
 export async function GET(req: Request) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 
@@ -121,7 +121,7 @@ const encryptedExportSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 
