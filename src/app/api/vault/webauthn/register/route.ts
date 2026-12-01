@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 const NO_CACHE = { "Cache-Control": "no-store" };
 
 export async function GET(req: Request) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 
@@ -72,7 +72,7 @@ const registerSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 
@@ -133,7 +133,7 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 

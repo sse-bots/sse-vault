@@ -18,8 +18,8 @@ const trashActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("empty") }),
 ]);
 
-export async function GET() {
-  const guard = await requireUnlockedVaultSession();
+export async function GET(req: Request) {
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 
@@ -48,7 +48,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 

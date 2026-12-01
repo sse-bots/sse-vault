@@ -23,7 +23,7 @@ const reencryptSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const guard = await requireUnlockedVaultSession();
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 

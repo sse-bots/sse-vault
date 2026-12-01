@@ -8,6 +8,7 @@ export interface VaultUserSession {
   image: string | null;
   discordId: string | null;
   sseRole: string;
+  scopes: string[];
   accountsUrl: string;
 }
 
@@ -23,6 +24,10 @@ export async function getVaultSession(): Promise<VaultUserSession | null> {
     image: session.user.image,
     discordId: session.user.discordId,
     sseRole: session.user.sseRole || "member",
+    scopes:
+      Array.isArray(session.scopes) && session.scopes.length > 0
+        ? session.scopes
+        : ["openid", "profile", "email", "offline_access"],
     accountsUrl: getAccountsBaseUrl(),
   };
 }

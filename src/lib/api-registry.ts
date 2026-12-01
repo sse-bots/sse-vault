@@ -1,0 +1,370 @@
+export type VaultHttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+
+export interface VaultApiEndpoint {
+  method: VaultHttpMethod;
+  path: string;
+  service: "SSE Vault";
+  description: string;
+  protected: boolean;
+}
+
+export interface VaultApiRouteGroup {
+  path: string;
+  methods: VaultHttpMethod[];
+  protected: boolean;
+  description: string;
+}
+
+export const VAULT_API_ENDPOINTS: VaultApiEndpoint[] = [
+  // Core Vault CRUD
+  {
+    method: "GET",
+    path: "/api/vault",
+    service: "SSE Vault",
+    description: "List and decrypt saved logins, secure notes, payment cards, and TOTP items.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault",
+    service: "SSE Vault",
+    description: "Create a new encrypted vault item (login, note, card, or TOTP entry).",
+    protected: true,
+  },
+  {
+    method: "PATCH",
+    path: "/api/vault/[id]",
+    service: "SSE Vault",
+    description: "Update an existing vault item, credentials, tags, or recovery codes.",
+    protected: true,
+  },
+  {
+    method: "DELETE",
+    path: "/api/vault/[id]",
+    service: "SSE Vault",
+    description: "Move a vault item to Trash or permanently delete it.",
+    protected: true,
+  },
+  {
+    method: "PATCH",
+    path: "/api/vault/[id]/codes",
+    service: "SSE Vault",
+    description: "Mark individual backup/recovery security codes as used or unused.",
+    protected: true,
+  },
+
+  // Bulk, Trash, Categorize & Sharing
+  {
+    method: "POST",
+    path: "/api/vault/bulk",
+    service: "SSE Vault",
+    description: "Perform bulk delete, move, or category updates across multiple vault items.",
+    protected: true,
+  },
+  {
+    method: "GET",
+    path: "/api/vault/trash",
+    service: "SSE Vault",
+    description: "List soft-deleted vault items in the 30-day recovery trash.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/trash",
+    service: "SSE Vault",
+    description: "Restore trashed vault items or empty trash permanently.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/auto-categorize",
+    service: "SSE Vault",
+    description: "Automatically categorize vault items by detected website domain.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/share",
+    service: "SSE Vault",
+    description: "Generate a one-time expiring encrypted share link for a secret.",
+    protected: true,
+  },
+  {
+    method: "GET",
+    path: "/api/share/[token]",
+    service: "SSE Vault",
+    description: "Inspect metadata of an encrypted one-time secret share link.",
+    protected: false,
+  },
+  {
+    method: "POST",
+    path: "/api/share/[token]",
+    service: "SSE Vault",
+    description: "Reveal and burn an encrypted one-time secret share link.",
+    protected: false,
+  },
+
+  // Security, Activity, Health & PIN
+  {
+    method: "GET",
+    path: "/api/vault/activity",
+    service: "SSE Vault",
+    description: "Read recent 24-hour vault security and unlock activity logs.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/breach-check",
+    service: "SSE Vault",
+    description: "Check stored passwords against HIBP k-anonymity breach hashes.",
+    protected: true,
+  },
+  {
+    method: "GET",
+    path: "/api/vault/pin",
+    service: "SSE Vault",
+    description: "Check 6-digit Vault PIN lock status, auto-lock timer, and alert settings.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/pin",
+    service: "SSE Vault",
+    description: "Setup, verify, lock, change, reset Vault PIN, or update security preferences.",
+    protected: true,
+  },
+  {
+    method: "GET",
+    path: "/api/vault/pin/email-reset",
+    service: "SSE Vault",
+    description: "Validate an email-delivered Vault PIN reset token.",
+    protected: false,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/pin/email-reset",
+    service: "SSE Vault",
+    description: "Complete Vault PIN reset using a single-use email reset token.",
+    protected: false,
+  },
+  {
+    method: "GET",
+    path: "/api/vault/webauthn/authenticate",
+    service: "SSE Vault",
+    description: "Generate WebAuthn biometric/passkey unlock challenge options.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/webauthn/authenticate",
+    service: "SSE Vault",
+    description: "Verify WebAuthn assertion to unlock the Vault without typing PIN.",
+    protected: true,
+  },
+  {
+    method: "GET",
+    path: "/api/vault/webauthn/register",
+    service: "SSE Vault",
+    description: "List registered biometric/passkey unlock devices or start registration.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/webauthn/register",
+    service: "SSE Vault",
+    description: "Register a new WebAuthn biometric unlock credential.",
+    protected: true,
+  },
+  {
+    method: "DELETE",
+    path: "/api/vault/webauthn/register",
+    service: "SSE Vault",
+    description: "Remove a registered WebAuthn unlock credential.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/reencrypt",
+    service: "SSE Vault",
+    description: "Re-encrypt all vault secrets with the active encryption key.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/email-test",
+    service: "SSE Vault",
+    description: "Send a test security alert email through SSE Accounts /api/email.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/cleanup-legacy-auth",
+    service: "SSE Vault",
+    description: "Clean up legacy pre-SSO auth records for the current account.",
+    protected: true,
+  },
+
+  // Import & Export
+  {
+    method: "GET",
+    path: "/api/vault/export",
+    service: "SSE Vault",
+    description: "Download vault backup as JSON or CSV.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/export",
+    service: "SSE Vault",
+    description: "Generate a password-encrypted SSE Vault backup archive.",
+    protected: true,
+  },
+  {
+    method: "POST",
+    path: "/api/vault/import",
+    service: "SSE Vault",
+    description: "Bulk-import passwords from CSV, JSON, Chrome, Bitwarden, or SSE backup.",
+    protected: true,
+  },
+
+  // Session, Discovery, Health & APK
+  {
+    method: "GET",
+    path: "/api/me",
+    service: "SSE Vault",
+    description: "Return active SSE Vault session profile, granted OAuth scopes, and PIN status.",
+    protected: true,
+  },
+  {
+    method: "GET",
+    path: "/api/endpoints",
+    service: "SSE Vault",
+    description: "List all SSE Vault API URLs and supported HTTP methods for SSE Accounts discovery.",
+    protected: false,
+  },
+  {
+    method: "GET",
+    path: "/api/health",
+    service: "SSE Vault",
+    description: "Health and MongoDB connectivity check.",
+    protected: false,
+  },
+  {
+    method: "GET",
+    path: "/api/apk/latest",
+    service: "SSE Vault",
+    description: "Return latest SSE Vault Android APK release version and download metadata.",
+    protected: false,
+  },
+  {
+    method: "GET",
+    path: "/api/apk/download",
+    service: "SSE Vault",
+    description: "Redirect to or download the latest SSE Vault Android APK build.",
+    protected: false,
+  },
+];
+
+export function getGroupedVaultRoutes(): VaultApiRouteGroup[] {
+  const map = new Map<string, VaultApiRouteGroup>();
+  for (const ep of VAULT_API_ENDPOINTS) {
+    const existing = map.get(ep.path);
+    if (existing) {
+      if (!existing.methods.includes(ep.method)) {
+        existing.methods.push(ep.method);
+      }
+    } else {
+      map.set(ep.path, {
+        path: ep.path,
+        methods: [ep.method],
+        protected: ep.protected,
+        description: ep.description,
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
+function normalizePath(raw: string): string {
+  let path = raw.trim();
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      path = new URL(path).pathname;
+    } catch {
+      /* keep raw */
+    }
+  }
+  const qIdx = path.indexOf("?");
+  if (qIdx >= 0) path = path.slice(0, qIdx);
+  if (!path.startsWith("/")) path = `/${path}`;
+  return path.length > 1 ? path.replace(/\/+$/, "") : path;
+}
+
+export function parseEndpointPattern(raw: string): {
+  method: string | null;
+  path: string;
+} | null {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/^(GET|POST|PATCH|PUT|DELETE|ANY|\*)\s+(.+)$/i);
+  if (match) {
+    const m = match[1].toUpperCase();
+    return {
+      method: m === "ANY" || m === "*" ? null : m,
+      path: normalizePath(match[2]),
+    };
+  }
+  if (trimmed.startsWith("/") || /^https?:\/\//i.test(trimmed)) {
+    return { method: null, path: normalizePath(trimmed) };
+  }
+  return null;
+}
+
+function matchPathPattern(patternPath: string, actualPath: string): boolean {
+  const pNorm = normalizePath(patternPath);
+  const aNorm = normalizePath(actualPath);
+  if (pNorm === aNorm) return true;
+
+  const pSegs = pNorm.split("/").filter(Boolean);
+  const aSegs = aNorm.split("/").filter(Boolean);
+
+  for (let i = 0; i < pSegs.length; i++) {
+    const ps = pSegs[i];
+    if (ps === "*" || /^\[\.\.\.[^\]]+\]$/.test(ps)) {
+      return true;
+    }
+    if (i >= aSegs.length) return false;
+    const isDynamic =
+      (/^\[[^\]]+\]$/.test(ps) && !ps.startsWith("[...")) || ps.startsWith(":");
+    if (isDynamic) continue;
+    if (ps.toLowerCase() !== aSegs[i].toLowerCase()) return false;
+  }
+
+  return pSegs.length === aSegs.length;
+}
+
+export function matchEndpointPattern(
+  rawPattern: string,
+  method: string,
+  pathname: string
+): boolean {
+  const parsed = parseEndpointPattern(rawPattern);
+  if (!parsed) return false;
+  if (parsed.method && parsed.method !== method.toUpperCase()) {
+    return false;
+  }
+  return matchPathPattern(parsed.path, pathname);
+}
+
+/**
+ * Returns true if an SSE Accounts scope endpoint entry matches ANY route exposed by SSE Vault.
+ */
+export function isVaultEndpointPattern(rawPattern: string): boolean {
+  const parsed = parseEndpointPattern(rawPattern);
+  if (!parsed) return false;
+  return VAULT_API_ENDPOINTS.some(
+    (ep) =>
+      (!parsed.method || parsed.method === ep.method) &&
+      matchPathPattern(parsed.path, ep.path)
+  );
+}

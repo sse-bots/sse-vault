@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 
 const NO_CACHE = { "Cache-Control": "no-store" };
 
-export async function POST() {
-  const guard = await requireUnlockedVaultSession();
+export async function POST(req: Request) {
+  const guard = await requireUnlockedVaultSession(req);
   if (!guard.ok) return guard.response;
   const ctx = guard.session;
 
