@@ -21,3 +21,8 @@ The repository must be public for the app to read releases (set in `src/config.t
 
 ## Backend changes (already in `src/`)
 Bearer-token support in `lib/auth.ts`, `lib/vault-pin.ts`, `api/vault/pin`, and `?mobile=1` in the auth routes.
+
+
+## Update policy
+
+See [UPDATE_SYSTEM.md](./UPDATE_SYSTEM.md) for the OTA/native update policy, the conservative change classifier, and the GitHub release-notes format. The current GitHub APK updater remains the fallback until an Expo Updates-compatible server and a new native APK are deployed.

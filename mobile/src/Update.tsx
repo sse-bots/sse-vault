@@ -19,6 +19,7 @@ import {
 import * as FileSystem from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { Ionicons } from "@expo/vector-icons";
+import Markdown from "react-native-markdown-display";
 import {
   checkForUpdate,
   currentVersion,
@@ -748,9 +749,27 @@ export function UpdateModal() {
               >
                 WHAT&apos;S NEW
               </Text>
-              <Text style={{ color: c.text, fontSize: 12, lineHeight: 18 }}>
+              <Markdown
+                style={{
+                  body: { color: c.text, fontSize: 12, lineHeight: 18 },
+                  heading1: { color: c.text, fontSize: 17, fontWeight: "900" },
+                  heading2: { color: c.text, fontSize: 15, fontWeight: "800", marginTop: 8 },
+                  heading3: { color: c.text, fontSize: 13, fontWeight: "800" },
+                  paragraph: { marginTop: 3, marginBottom: 7 },
+                  bullet_list: { marginVertical: 3 },
+                  ordered_list: { marginVertical: 3 },
+                  list_item: { marginVertical: 2 },
+                  strong: { color: c.text, fontWeight: "900" },
+                  em: { color: c.text },
+                  code_inline: { color: c.accentLabel, backgroundColor: c.card, borderRadius: 4 },
+                  fence: { color: c.text, backgroundColor: c.card, borderRadius: 7, padding: 8 },
+                  blockquote: { borderLeftColor: c.accent, borderLeftWidth: 3, paddingLeft: 8, marginLeft: 2 },
+                  link: { color: c.accentLabel, textDecorationLine: "underline" },
+                  hr: { backgroundColor: c.border },
+                }}
+              >
                 {latest.notes}
-              </Text>
+              </Markdown>
             </ScrollView>
           ) : null}
 
