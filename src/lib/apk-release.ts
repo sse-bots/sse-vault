@@ -35,7 +35,7 @@ type GitHubReleaseResponse = {
 };
 
 export const DEFAULT_APK_REPO = (
-  process.env.NEXT_PUBLIC_APK_GITHUB_REPO || "sse-bots/sse-vault"
+  process.env.NEXT_PUBLIC_APK_GITHUB_REPO || "sse-web/sse-vault"
 ).trim();
 
 export function getGitHubAuthHeaders(): Record<string, string> {
