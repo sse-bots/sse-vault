@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import ReactMarkdown from "react-markdown";
 import {
   ArrowLeft,
   BellRing,
@@ -184,9 +185,9 @@ export function ApkDownloadView({ initialRelease }: { initialRelease: ApkRelease
           <h2 className="vault-text-primary text-base font-extrabold">
             What&apos;s New in {release.releaseName || `v${release.version}`}
           </h2>
-          <pre className="vault-inset vault-text-secondary overflow-x-auto whitespace-pre-wrap rounded-2xl p-4 font-sans text-xs leading-relaxed">
-            {release.changelog}
-          </pre>
+          <div className="vault-inset vault-text-secondary rounded-2xl p-4 text-xs leading-relaxed [&_a]:text-amber-500 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-amber-500/50 [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-black/10 [&_code]:px-1 [&_code]:py-0.5 [&_h1]:mb-2 [&_h1]:text-base [&_h1]:font-extrabold [&_h2]:mb-2 [&_h2]:mt-4 [&_h2]:text-sm [&_h2]:font-extrabold [&_h3]:mb-1 [&_h3]:mt-3 [&_h3]:font-bold [&_li]:ml-4 [&_li]:list-disc [&_ol_li]:list-decimal [&_p]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-black/10 [&_pre]:p-3 [&_strong]:font-extrabold">
+            <ReactMarkdown>{release.changelog}</ReactMarkdown>
+          </div>
         </section>
       )}
 
