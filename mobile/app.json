@@ -3,7 +3,7 @@
     "name": "SSE Vault",
     "slug": "sse-vault",
     "scheme": "ssevault",
-    "version": "2.4.0",
+    "version": "2.5.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
