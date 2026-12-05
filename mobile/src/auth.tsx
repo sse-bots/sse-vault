@@ -14,6 +14,7 @@ export type Phase = "loading" | "signedOut" | "pinSetup" | "pinReset" | "locked"
 const K_SESSION = "sse_session";
 const K_BIO_PIN = "sse_bio_pin";
 const K_BIO_ON = "sse_bio_on";
+const K_PIN = "sse_pin_token";
 
 interface AuthCtx {
   phase: Phase;
