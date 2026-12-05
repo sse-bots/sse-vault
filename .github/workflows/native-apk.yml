@@ -4,7 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Version name (x.y.z). Leave blank to use 1.0.RUN_NUMBER."
+        description: "Version name (x.y.z). Leave blank to use the version in mobile/app.json."
+        required: false
+        type: string
+      release_notes:
+        description: "Release notes in Markdown, shown in the in-app update dialog. Blank = auto-generated."
         required: false
         type: string
   release:
@@ -62,7 +66,8 @@ jobs:
           set -euo pipefail
           if [[ "${GITHUB_EVENT_NAME}" == "release" ]]; then VERSION_NAME="${GITHUB_REF_NAME#v}";
           elif [[ -n "$REQUESTED_VERSION_NAME" ]]; then VERSION_NAME="$REQUESTED_VERSION_NAME";
-          else VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"; fi
+          else VERSION_NAME="$(node -p "require('./app.json').expo.version")"; fi
+          # The app only offers an update when this is HIGHER than the installed version.
           [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Bad version: $VERSION_NAME"; exit 1; }
 
           : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64 secret}"
@@ -130,5 +135,8 @@ jobs:
           name: SSE Vault ${{ env.VERSION_NAME }}
           files: release-output/SSE-Vault-${{ env.VERSION_NAME }}.apk
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          generate_release_notes: ${{ github.event_name != 'release' && inputs.release_notes == '' }}
           make_latest: true
+          # Keep notes you wrote by hand on a published release (release event);
+          # for manual runs use the release_notes input, else auto-generate.
+          body: ${{ inputs.release_notes }}

@@ -14,6 +14,7 @@ import {
   Send,
   Wand2,
   Smartphone,
+  Archive,
   Trash2,
   Copy,
   Download,
@@ -97,6 +98,9 @@ export default function VaultSettingsPage() {
     setClipboardAutoClear,
     lockOnBackground,
     setLockOnBackground,
+    swipePrefs,
+    setSwipePrefs,
+    archivedItems,
     privacyBlur,
     setPrivacyBlur,
     openImportExportModal,
@@ -989,6 +993,55 @@ export default function VaultSettingsPage() {
         </label>
 
 
+        {/* Swipe gestures (per-user, saved on this device) */}
+        <div className="vault-inset space-y-3 rounded-2xl p-4">
+          <label className="flex cursor-pointer items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="vault-text-primary text-xs font-bold">
+                Swipe Actions on Cards
+              </div>
+              <p className="vault-text-muted mt-0.5 text-[11px]">
+                Swipe a card right to Archive it, or left to move it to the
+                Trash. Nothing is erased: archived items stay in your Archive and
+                trashed items can be restored for 30 days. Saved on this device.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={swipePrefs.enabled}
+              onChange={(e) => setSwipePrefs({ enabled: e.target.checked })}
+              className="h-4 w-4 shrink-0 accent-amber-500"
+            />
+          </label>
+
+          {swipePrefs.enabled && (
+            <div className="vault-divider space-y-2.5 border-t pt-3">
+              <label className="flex cursor-pointer items-center justify-between gap-4">
+                <span className="vault-text-secondary text-xs font-semibold">
+                  Swipe right to Archive
+                </span>
+                <input
+                  type="checkbox"
+                  checked={swipePrefs.archive}
+                  onChange={(e) => setSwipePrefs({ archive: e.target.checked })}
+                  className="h-4 w-4 shrink-0 accent-amber-500"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between gap-4">
+                <span className="vault-text-secondary text-xs font-semibold">
+                  Swipe left to Delete (to Trash)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={swipePrefs.delete}
+                  onChange={(e) => setSwipePrefs({ delete: e.target.checked })}
+                  className="h-4 w-4 shrink-0 accent-amber-500"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+
         {/* Email PIN Reset & Security Alerts (Powered by SSE Accounts /api/email) */}
         <div className="vault-inset space-y-3 rounded-2xl p-4">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
@@ -1203,6 +1256,30 @@ export default function VaultSettingsPage() {
               )}
             </div>
           )}
+        </div>
+
+        {/* Archive */}
+        <div className="vault-inset flex flex-col justify-between gap-3 rounded-2xl p-4 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <Archive className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+            <div>
+              <div className="vault-text-primary text-xs font-bold">Archive</div>
+              <p className="vault-text-muted mt-0.5 text-[11px]">
+                Archived entries are hidden from your daily views, 2FA list and
+                health checks, but stay safely in your vault.{" "}
+                {archivedItems.length > 0
+                  ? `${archivedItems.length} archived right now.`
+                  : "Nothing archived yet."}
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/vault/archive"
+            className="vault-card vault-text-primary inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold hover:border-amber-500 hover:text-amber-500"
+          >
+            <Archive className="h-3.5 w-3.5 text-amber-500" />
+            Open Archive
+          </Link>
         </div>
 
         {/* Trash Bin (30-Day Soft Delete) */}

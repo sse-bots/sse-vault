@@ -57,7 +57,8 @@ export default function Detail({
   onGoHome: () => void;
   onConnectNew: (parentId: string) => void;
 }) {
-  const { items, refresh, updateItemSafe, toggleCodeSafe, deleteItemSafe } = useVault();
+  // allItems (not items) so archived entries can still be opened from the Archive screen.
+  const { allItems: items, refresh, updateItemSafe, toggleCodeSafe, deleteItemSafe, archiveItemsSafe } = useVault();
   const { offline } = useAuth();
   const { privacyBlur } = usePrefs();
   const item = items.find((i) => i.id === id);
@@ -237,6 +238,20 @@ export default function Detail({
           onPress={() => void updateItemSafe(item.id, { favorite: !item.favorite })}
         />
         <IconButton icon="create-outline" onPress={onEdit} label="Edit" />
+        <IconButton
+          icon={item.archivedAt ? "arrow-undo-outline" : "archive-outline"}
+          onPress={async () => {
+            const archiving = !item.archivedAt;
+            try {
+              await archiveItemsSafe([item.id], archiving);
+              if (archiving) onBack();
+              else toast.show("Restored to vault");
+            } catch (e) {
+              Alert.alert("Error", (e as Error).message);
+            }
+          }}
+          label={item.archivedAt ? "Unarchive" : "Archive"}
+        />
         <IconButton
           icon="trash-outline"
           color={c.danger}

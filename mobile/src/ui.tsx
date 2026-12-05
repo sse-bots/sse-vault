@@ -93,7 +93,7 @@ const S = () =>
     },
     toast: {
       position: "absolute",
-      bottom: 84,
+      bottom: 100,
       alignSelf: "center",
       backgroundColor: c.card,
       borderColor: c.ok + "66",

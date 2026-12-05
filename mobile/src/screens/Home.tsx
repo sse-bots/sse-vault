@@ -17,6 +17,7 @@ import { usePrefs } from "../prefs";
 import { CATEGORIES, type Category } from "../types";
 import { Banner, Chip, Empty, SiteIcon, StatBox } from "../ui";
 import { UpdateNotice } from "../Update";
+import { SwipeableRow, UndoSnack, useUndoSnack } from "../Swipe";
 import { c, radius } from "../theme";
 
 type AppFilter = "all" | "oauth" | "totp" | "keys" | "notes" | "cards" | "favorites";
@@ -31,21 +32,34 @@ const SORT_CYCLE: { id: SortMode; label: string }[] = [
 
 export default function Home({
   onOpenGroup,
-  onAdd,
   onSecurity,
   onAuthTab,
   onTrash,
+  onArchive,
   onSaveCaptured,
 }: {
   onOpen: (id: string) => void;
   onOpenGroup: (domainKey: string) => void;
-  onAdd: () => void;
   onSecurity: () => void;
   onAuthTab: () => void;
   onTrash: () => void;
+  onArchive: () => void;
   onSaveCaptured: (url: string, login: string, password: string) => void;
 }) {
-  const { items, groups, loading, error, refresh, pendingAutofillSaves, dismissPendingAutofillSaves } = useVault();
+  const {
+    items,
+    archivedItems,
+    groups,
+    loading,
+    error,
+    refresh,
+    pendingAutofillSaves,
+    dismissPendingAutofillSaves,
+    archiveItemsSafe,
+    trashItemsSafe,
+    restoreTrashedSafe,
+  } = useVault();
+  const snackbar = useUndoSnack();
   const { user, offline } = useAuth();
   const { privacyBlur, setPrivacyBlur } = usePrefs();
 
@@ -56,6 +70,47 @@ export default function Home({
   const [compact, setCompact] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedDomains, setSelectedDomains] = useState<string[]>([]);
+
+  const idsFor = (domainKey: string) =>
+    items.filter((i) => i.domainKey === domainKey).map((i) => i.id);
+
+  const swipeArchive = async (g: AppGroup) => {
+    const ids = idsFor(g.domainKey);
+    try {
+      await archiveItemsSafe(ids, true);
+      snackbar.show(`${g.appName} archived`, () => archiveItemsSafe(ids, false));
+    } catch (e) {
+      Alert.alert("Could not archive", (e as Error).message);
+    }
+  };
+
+  const swipeDelete = async (g: AppGroup) => {
+    const ids = idsFor(g.domainKey);
+    if (ids.length === 0) return;
+    if (ids.length > 1) {
+      const ok = await new Promise<boolean>((resolve) =>
+        Alert.alert(
+          "Move to Trash?",
+          `Move all ${ids.length} accounts under ${g.appName} to the 30-day Trash Bin?`,
+          [
+            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+            { text: "Move to Trash", style: "destructive", onPress: () => resolve(true) },
+          ],
+          { cancelable: true, onDismiss: () => resolve(false) }
+        )
+      );
+      if (!ok) return;
+    }
+    try {
+      await trashItemsSafe(ids);
+      snackbar.show(
+        `${g.appName} moved to Trash`,
+        offline ? undefined : () => restoreTrashedSafe(ids)
+      );
+    } catch (e) {
+      Alert.alert("Could not delete", (e as Error).message);
+    }
+  };
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -366,6 +421,26 @@ export default function Home({
           </Text>
         </Pressable>
 
+        <Pressable
+          onPress={onArchive}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            backgroundColor: c.card,
+            borderWidth: 1,
+            borderColor: c.borderStrong,
+            borderRadius: 999,
+            paddingHorizontal: 11,
+            paddingVertical: 7,
+          }}
+        >
+          <Ionicons name="archive-outline" size={13} color={c.accentLabel} />
+          <Text style={{ color: c.muted, fontSize: 11, fontWeight: "700" }}>
+            Archive{archivedItems.length > 0 ? ` · ${archivedItems.length}` : ""}
+          </Text>
+        </Pressable>
+
         {!offline && (
           <>
             <Pressable
@@ -533,40 +608,32 @@ export default function Home({
           )
         }
         renderItem={({ item: g }) => (
-          <AppGroupCard
-            group={g}
-            compact={compact}
-            privacyBlur={privacyBlur}
-            onPress={() => {
-              if (!selectMode) return onOpenGroup(g.domainKey);
-              setSelectedDomains((prev) =>
-                prev.includes(g.domainKey)
-                  ? prev.filter((d) => d !== g.domainKey)
-                  : [...prev, g.domainKey]
-              );
-            }}
-          />
+          <SwipeableRow
+            disabled={selectMode}
+            borderRadius={compact ? radius.lg : radius.xl}
+            style={{ marginBottom: compact ? 8 : 10 }}
+            onArchive={() => swipeArchive(g)}
+            onDelete={() => swipeDelete(g)}
+          >
+            <AppGroupCard
+              group={g}
+              compact={compact}
+              privacyBlur={privacyBlur}
+              onPress={() => {
+                if (!selectMode) return onOpenGroup(g.domainKey);
+                setSelectedDomains((prev) =>
+                  prev.includes(g.domainKey)
+                    ? prev.filter((d) => d !== g.domainKey)
+                    : [...prev, g.domainKey]
+                );
+              }}
+            />
+          </SwipeableRow>
         )}
       />
 
-      <Pressable
-          onPress={onAdd}
-          style={({ pressed }) => ({
-            position: "absolute",
-            right: 20,
-            bottom: 24,
-            width: 58,
-            height: 58,
-            borderRadius: radius.lg,
-            backgroundColor: c.accent,
-            alignItems: "center",
-            justifyContent: "center",
-            opacity: pressed ? 0.85 : 1,
-            elevation: 6,
-          })}
-        >
-          <Ionicons name="add" size={28} color={c.accentText} />
-        </Pressable>
+      <UndoSnack snack={snackbar.snack} onHide={snackbar.hide} />
+
     </View>
   );
 }
@@ -608,7 +675,6 @@ function AppGroupCard({
           gap: 12,
           paddingHorizontal: 13,
           paddingVertical: 11,
-          marginBottom: 8,
           borderRadius: radius.lg,
           backgroundColor: pressed ? c.card2 : c.card,
           borderWidth: 1,
@@ -665,7 +731,6 @@ function AppGroupCard({
         borderColor: c.border,
         borderRadius: radius.xl,
         padding: 15,
-        marginBottom: 10,
         gap: 11,
       })}
     >

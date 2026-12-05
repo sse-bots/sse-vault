@@ -28,3 +28,13 @@ Write GitHub release descriptions in Markdown. The web download page and in-app 
 ## Notes
 - ...
 ```
+
+## How releases reach users today (audit notes)
+
+1. Bump `mobile/app.json` `expo.version` (and `package.json`, `src/config.ts`) and publish a GitHub release tagged `vX.Y.Z`, **or** run the *Build SSE Vault native app (APK)* workflow (blank version = `app.json` version). The version must be **higher** than what users have installed, otherwise the app will not offer it.
+2. The workflow builds and signs the APK and attaches it to the release.
+3. The web backend (`/api/apk/latest`) reports the latest release; the app compares it with its installed version, downloads the APK (progress bar, size check, re-used if already downloaded) and opens Android's installer.
+
+There is currently **no OTA channel**: `scripts/classify-update.mjs` is not called by any workflow and the app does not embed `expo-updates`. Every change (including JS-only) ships as a new APK. Features that need no new native module (such as swipe actions and the floating navigation) stay OTA-eligible for the day OTA is enabled.
+
+Deploy order when the backend API changes (e.g. archive support): **deploy the web app first**, then publish the APK.

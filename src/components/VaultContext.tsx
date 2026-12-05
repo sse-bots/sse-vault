@@ -56,7 +56,12 @@ interface VaultContextValue {
   isVaultUnlocked: boolean;
   setPinStatus: (next: ClientPinStatus | null) => void;
   lockVault: () => Promise<void>;
+  /** Active entries only (archived entries are excluded everywhere by default). */
   items: VaultItemDTO[];
+  /** Entries the user archived (hidden from daily views, not deleted). */
+  archivedItems: VaultItemDTO[];
+  /** Everything that is not in the trash: active + archived. */
+  allItems: VaultItemDTO[];
   vaultLoading: boolean;
   vaultError: string | null;
   activeKeyFingerprint: string | null;
@@ -88,7 +93,30 @@ interface VaultContextValue {
   clearUser: () => void;
   toast: string | null;
   showToast: (msg: string) => void;
+  /** Toast with an Undo button (used by swipe actions). */
+  snack: UndoSnack | null;
+  showUndoToast: (message: string, onUndo: () => void | Promise<void>) => void;
+  dismissSnack: () => void;
+  /** Per-user (per-browser) preference for swipe-to-archive / swipe-to-delete. */
+  swipePrefs: SwipePrefs;
+  setSwipePrefs: (patch: Partial<SwipePrefs>) => void;
+  archiveItems: (ids: string[], archived: boolean, label?: string) => Promise<boolean>;
+  trashItems: (ids: string[], label?: string) => Promise<boolean>;
 }
+
+export interface SwipePrefs {
+  enabled: boolean;
+  archive: boolean;
+  delete: boolean;
+}
+
+export interface UndoSnack {
+  message: string;
+  onUndo: () => void | Promise<void>;
+}
+
+const SWIPE_KEY = "sse-vault-swipe";
+const DEFAULT_SWIPE: SwipePrefs = { enabled: true, archive: true, delete: true };
 
 const VaultContext = createContext<VaultContextValue | null>(null);
 
@@ -98,7 +126,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const [pinStatus, setPinStatus] = useState<ClientPinStatus | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
-  const [items, setItems] = useState<VaultItemDTO[]>([]);
+  const [allItems, setAllItems] = useState<VaultItemDTO[]>([]);
   const [vaultLoading, setVaultLoading] = useState(false);
   const [vaultError, setVaultError] = useState<string | null>(null);
   const [activeKeyFingerprint, setActiveKeyFingerprint] = useState<string | null>(
@@ -129,6 +157,19 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const toastTimerRef = useRef<number | null>(null);
   const clipTimerRef = useRef<number | null>(null);
 
+  const [snack, setSnack] = useState<UndoSnack | null>(null);
+  const snackTimerRef = useRef<number | null>(null);
+  const [swipePrefs, setSwipePrefsState] = useState<SwipePrefs>(DEFAULT_SWIPE);
+
+  const allItemsRef = useRef<VaultItemDTO[]>([]);
+  allItemsRef.current = allItems;
+
+  const items = useMemo(() => allItems.filter((i) => !i.archivedAt), [allItems]);
+  const archivedItems = useMemo(
+    () => allItems.filter((i) => Boolean(i.archivedAt)),
+    [allItems]
+  );
+
   const isVaultUnlocked = Boolean(
     user && pinStatus?.hasPin && pinStatus?.unlocked
   );
@@ -140,6 +181,31 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     if (savedBlur === "true") setPrivacyBlur(true);
     const savedBgLock = window.localStorage.getItem("sse-vault-bg-lock");
     if (savedBgLock === "true") setLockOnBackgroundState(true);
+    try {
+      const rawSwipe = window.localStorage.getItem(SWIPE_KEY);
+      if (rawSwipe) {
+        const parsed = JSON.parse(rawSwipe) as Partial<SwipePrefs>;
+        setSwipePrefsState({
+          enabled: parsed.enabled !== false,
+          archive: parsed.archive !== false,
+          delete: parsed.delete !== false,
+        });
+      }
+    } catch {
+      /* ignore corrupt prefs */
+    }
+  }, []);
+
+  const setSwipePrefs = useCallback((patch: Partial<SwipePrefs>) => {
+    setSwipePrefsState((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(SWIPE_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      return next;
+    });
   }, []);
 
   const setClipboardAutoClear = useCallback((val: boolean) => {
@@ -243,12 +309,12 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         credentials: "include",
       });
       if (res.status === 401) {
-        setItems([]);
+        setAllItems([]);
         return;
       }
       if (res.status === 423) {
         const j = await res.json().catch(() => ({}));
-        setItems([]);
+        setAllItems([]);
         setPinStatus((prev) => ({
           hasPin: Boolean(j.hasPin ?? prev?.hasPin),
           unlocked: false,
@@ -263,7 +329,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         setVaultError(j.error || "Could not load vault.");
         return;
       }
-      setItems(Array.isArray(j.items) ? j.items : []);
+      setAllItems(Array.isArray(j.items) ? j.items : []);
       if (typeof j.activeKeyFingerprint === "string") {
         setActiveKeyFingerprint(j.activeKeyFingerprint);
       }
@@ -277,6 +343,100 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const dismissSnack = useCallback(() => {
+    if (snackTimerRef.current) window.clearTimeout(snackTimerRef.current);
+    snackTimerRef.current = null;
+    setSnack(null);
+  }, []);
+
+  const showUndoToast = useCallback(
+    (message: string, onUndo: () => void | Promise<void>) => {
+      if (snackTimerRef.current) window.clearTimeout(snackTimerRef.current);
+      setSnack({ message, onUndo });
+      snackTimerRef.current = window.setTimeout(() => {
+        setSnack(null);
+        snackTimerRef.current = null;
+      }, 6000);
+    },
+    []
+  );
+
+  const bulkRequest = useCallback(
+    async (action: "archive" | "unarchive" | "trash" | "restore", ids: string[]) => {
+      try {
+        const res = await fetch("/api/vault/bulk", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, ids }),
+        });
+        return res.ok;
+      } catch {
+        return false;
+      }
+    },
+    []
+  );
+
+  const archiveItems = useCallback(
+    async (ids: string[], archived: boolean, label?: string): Promise<boolean> => {
+      if (ids.length === 0) return false;
+      const idSet = new Set(ids);
+      const stamp = new Date().toISOString();
+      // Optimistic update so the row disappears instantly.
+      setAllItems((prev) =>
+        prev.map((i) =>
+          idSet.has(i.id) ? { ...i, archivedAt: archived ? stamp : null } : i
+        )
+      );
+      const ok = await bulkRequest(archived ? "archive" : "unarchive", ids);
+      if (!ok) {
+        setAllItems((prev) =>
+          prev.map((i) =>
+            idSet.has(i.id) ? { ...i, archivedAt: archived ? null : stamp } : i
+          )
+        );
+        showToast(archived ? "Could not archive. Try again." : "Could not restore from archive.");
+        return false;
+      }
+      const noun = label || (ids.length === 1 ? "Entry" : `${ids.length} entries`);
+      showUndoToast(archived ? `${noun} archived` : `${noun} restored to vault`, () =>
+        void archiveItems(ids, !archived, label)
+      );
+      return true;
+    },
+    [bulkRequest, showToast, showUndoToast]
+  );
+
+  const trashItems = useCallback(
+    async (ids: string[], label?: string): Promise<boolean> => {
+      if (ids.length === 0) return false;
+      const idSet = new Set(ids);
+      // Read from a ref (not from inside the state updater) so we reliably keep
+      // the removed rows around for a revert if the request fails.
+      const removed = allItemsRef.current.filter((i) => idSet.has(i.id));
+      setAllItems((prev) => prev.filter((i) => !idSet.has(i.id)));
+      const ok = await bulkRequest("trash", ids);
+      if (!ok) {
+        setAllItems((prev) => [...removed, ...prev]);
+        showToast("Could not move to Trash. Try again.");
+        return false;
+      }
+      const noun = label || (ids.length === 1 ? "Entry" : `${ids.length} entries`);
+      showUndoToast(`${noun} moved to Trash`, async () => {
+        const restored = await bulkRequest("restore", ids);
+        if (restored) {
+          await refreshVault();
+          showToast("Restored from Trash.");
+        } else {
+          showToast("Could not undo. Restore it from the Trash Bin.");
+        }
+      });
+      return true;
+    },
+    [bulkRequest, refreshVault, showToast, showUndoToast]
+  );
+
   const lockVault = useCallback(async () => {
     try {
       await fetch("/api/vault/pin", {
@@ -288,7 +448,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore network error; lock UI anyway
     }
-    setItems([]);
+    setAllItems([]);
     setSpotlightOpen(false);
     setModal({ open: false, editingItem: null, lockedDomain: null, presetOAuthParent: null });
     setImportExportModal({ open: false, tab: "import" });
@@ -305,7 +465,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     if (!authLoading && isVaultUnlocked) {
       refreshVault();
     } else if (!authLoading && !isVaultUnlocked) {
-      setItems([]);
+      setAllItems([]);
     }
   }, [authLoading, isVaultUnlocked, refreshVault]);
 
@@ -374,7 +534,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
 
   const upsertItem = useCallback((saved: VaultItemDTO) => {
-    setItems((prev) => {
+    setAllItems((prev) => {
       const exists = prev.some((i) => i.id === saved.id);
       const next = exists
         ? prev.map((i) => (i.id === saved.id ? saved : i))
@@ -388,13 +548,13 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const removeItem = useCallback((id: string) => {
-    setItems((prev) => prev.filter((i) => i.id !== id));
+    setAllItems((prev) => prev.filter((i) => i.id !== id));
   }, []);
 
   const clearUser = useCallback(() => {
     setUser(null);
     setPinStatus(null);
-    setItems([]);
+    setAllItems([]);
     setAuthLoading(false);
   }, []);
 
@@ -450,17 +610,17 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   const recoveredCount = useMemo(
     () =>
-      items.filter(
+      allItems.filter(
         (i) =>
           i.decryptionStatus === "recovered_db_hex" ||
           i.decryptionStatus === "recovered_legacy_env"
       ).length,
-    [items]
+    [allItems]
   );
 
   const lockedCount = useMemo(
-    () => items.filter((i) => i.decryptionStatus === "locked").length,
-    [items]
+    () => allItems.filter((i) => i.decryptionStatus === "locked").length,
+    [allItems]
   );
 
   const appGroups = useMemo<VaultAppGroupSummary[]>(() => {
@@ -544,6 +704,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         setPinStatus,
         lockVault,
         items,
+        archivedItems,
+        allItems,
         vaultLoading,
         vaultError,
         activeKeyFingerprint,
@@ -575,6 +737,13 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         clearUser,
         toast,
         showToast,
+        snack,
+        showUndoToast,
+        dismissSnack,
+        swipePrefs,
+        setSwipePrefs,
+        archiveItems,
+        trashItems,
       }}
     >
       {children}

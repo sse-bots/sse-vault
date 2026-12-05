@@ -16,6 +16,7 @@ import {
 import { useVault } from "@/components/VaultContext";
 import { SiteIcon } from "@/components/SiteIcon";
 import { VaultEntryCard } from "@/components/VaultEntryCard";
+import { SwipeRow } from "@/components/SwipeRow";
 import { KeyRecoveryBanner } from "@/components/KeyRecoveryBanner";
 import { extractDomainKey, getAppNameForDomain } from "@/lib/domain";
 
@@ -40,7 +41,15 @@ export default function VaultAppDetailPage({
     [decodedDomain]
   );
 
-  const { user, authLoading, items, vaultLoading, openAddModal } = useVault();
+  const {
+    user,
+    authLoading,
+    items,
+    vaultLoading,
+    openAddModal,
+    archiveItems,
+    trashItems,
+  } = useVault();
   const [search, setSearch] = useState("");
 
   const appItems = useMemo(() => {
@@ -207,13 +216,18 @@ export default function VaultAppDetailPage({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {appItems.map((item) => (
-            <VaultEntryCard
-              key={item.id}
-              item={item}
-              lockedDomain={decodedDomain}
-            />
-          ))}
+          {appItems.map((item) => {
+            const identity = item.email || item.username || item.label;
+            return (
+              <SwipeRow
+                key={item.id}
+                onArchive={() => archiveItems([item.id], true, identity)}
+                onDelete={() => trashItems([item.id], identity)}
+              >
+                <VaultEntryCard item={item} lockedDomain={decodedDomain} />
+              </SwipeRow>
+            );
+          })}
         </div>
       )}
     </div>

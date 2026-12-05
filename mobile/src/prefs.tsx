@@ -5,6 +5,18 @@ import { applyTheme, DEFAULT_THEME, type ThemePrefs } from "./theme";
 
 const KEY = "sse_prefs_v2";
 const BLUR_KEY = "sse_privacy_blur";
+const SWIPE_KEY = "sse_swipe_v1";
+
+export interface SwipePrefs {
+  /** Master switch for swipe-to-archive / swipe-to-delete. */
+  enabled: boolean;
+  /** Swipe right to archive. */
+  archive: boolean;
+  /** Swipe left to move to Trash. */
+  delete: boolean;
+}
+
+const DEFAULT_SWIPE: SwipePrefs = { enabled: true, archive: true, delete: true };
 
 interface PrefsCtx {
   theme: ThemePrefs;
@@ -14,6 +26,8 @@ interface PrefsCtx {
   resetTheme: () => void;
   privacyBlur: boolean;
   setPrivacyBlur: (val: boolean) => void;
+  swipe: SwipePrefs;
+  setSwipe: (patch: Partial<SwipePrefs>) => void;
 }
 
 const Ctx = createContext<PrefsCtx>(null as unknown as PrefsCtx);
@@ -22,6 +36,7 @@ export const usePrefs = () => useContext(Ctx);
 export function PrefsProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemePrefs>(DEFAULT_THEME);
   const [privacyBlur, setPrivacyBlurState] = useState(false);
+  const [swipe, setSwipeState] = useState<SwipePrefs>(DEFAULT_SWIPE);
   const [version, setVersion] = useState(0);
   const [ready, setReady] = useState(false);
 
@@ -40,6 +55,20 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
         }
         const blurRaw = await SecureStore.getItemAsync(BLUR_KEY);
         if (blurRaw === "1") setPrivacyBlurState(true);
+        // Isolated so a corrupt value can never reset the theme via the catch below.
+        try {
+          const swipeRaw = await SecureStore.getItemAsync(SWIPE_KEY);
+          if (swipeRaw) {
+            const sp = JSON.parse(swipeRaw) as Partial<SwipePrefs>;
+            setSwipeState({
+              enabled: sp.enabled !== false,
+              archive: sp.archive !== false,
+              delete: sp.delete !== false,
+            });
+          }
+        } catch {
+          /* keep defaults */
+        }
       } catch {
         applyTheme(DEFAULT_THEME);
       }
@@ -78,6 +107,13 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
     SecureStore.setItemAsync(BLUR_KEY, val ? "1" : "0").catch(() => {});
   };
 
+  // Swipe prefs deliberately do NOT bump themeVersion: changing them must not remount screens.
+  const setSwipe = (patch: Partial<SwipePrefs>) => {
+    const next = { ...swipe, ...patch };
+    setSwipeState(next);
+    SecureStore.setItemAsync(SWIPE_KEY, JSON.stringify(next)).catch(() => {});
+  };
+
   if (!ready) return null;
   return (
     <Ctx.Provider
@@ -88,6 +124,8 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
         resetTheme,
         privacyBlur,
         setPrivacyBlur,
+        swipe,
+        setSwipe,
       }}
     >
       {children}

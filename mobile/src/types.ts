@@ -88,6 +88,8 @@ export interface VaultItem {
     | "recovered_legacy_env"
     | "locked";
   deletedAt?: string | null;
+  /** Set when archived: hidden from daily views but kept in the vault. */
+  archivedAt?: string | null;
   updatedAt: string;
 }
 
@@ -145,6 +147,7 @@ export interface ItemInput {
   cardDetails?: CardDetails | null;
   notes?: string;
   favorite?: boolean;
+  archived?: boolean;
   securityCodesMode?: "keep" | "append" | "replace";
   securityCodes?: string[];
 }

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
+  Alert,
   FlatList,
   Linking,
   Pressable,
@@ -19,6 +20,7 @@ import {
   resolveOAuthProviderDomain,
 } from "../lib/oauth-links";
 import { Button, Card, IconButton, Inset, SiteIcon } from "../ui";
+import { SwipeableRow, UndoSnack, useUndoSnack } from "../Swipe";
 import { c, radius } from "../theme";
 
 export default function Domain({
@@ -32,8 +34,9 @@ export default function Domain({
   onOpen: (id: string) => void;
   onAdd: (lockedDomain: string) => void;
 }) {
-  const { items, groups } = useVault();
+  const { items, groups, archiveItemsSafe, trashItemsSafe, restoreTrashedSafe } = useVault();
   const { offline } = useAuth();
+  const snackbar = useUndoSnack();
   const { privacyBlur } = usePrefs();
   const [search, setSearch] = useState("");
 
@@ -236,7 +239,31 @@ export default function Domain({
           const unusedKeys = item.securityCodes.filter((k) => !k.used).length;
           const oauthDom = resolveOAuthProviderDomain(item);
 
+          const who = item.email || item.username || item.label;
           return (
+            <SwipeableRow
+              style={{ marginBottom: 12 }}
+              borderRadius={radius.xl}
+              onArchive={async () => {
+                try {
+                  await archiveItemsSafe([item.id], true);
+                  snackbar.show(`${who} archived`, () => archiveItemsSafe([item.id], false));
+                } catch (e) {
+                  Alert.alert("Could not archive", (e as Error).message);
+                }
+              }}
+              onDelete={async () => {
+                try {
+                  await trashItemsSafe([item.id]);
+                  snackbar.show(
+                    `${who} moved to Trash`,
+                    offline ? undefined : () => restoreTrashedSafe([item.id])
+                  );
+                } catch (e) {
+                  Alert.alert("Could not delete", (e as Error).message);
+                }
+              }}
+            >
             <Pressable
               onPress={() => onOpen(item.id)}
               style={({ pressed }) => ({
@@ -245,7 +272,6 @@ export default function Domain({
                 borderColor: c.border,
                 borderRadius: radius.xl,
                 padding: 15,
-                marginBottom: 12,
                 gap: 10,
               })}
             >
@@ -501,9 +527,11 @@ export default function Domain({
                 </View>
               </Inset>
             </Pressable>
+            </SwipeableRow>
           );
         }}
       />
+      <UndoSnack snack={snackbar.snack} onHide={snackbar.hide} bottom={24} />
     </View>
   );
 }

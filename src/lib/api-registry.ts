@@ -58,7 +58,7 @@ export const VAULT_API_ENDPOINTS: VaultApiEndpoint[] = [
     method: "POST",
     path: "/api/vault/bulk",
     service: "SSE Vault",
-    description: "Perform bulk delete, move, or category updates across multiple vault items.",
+    description: "Perform bulk trash, restore, archive/unarchive, or category updates across multiple vault items.",
     protected: true,
   },
   {

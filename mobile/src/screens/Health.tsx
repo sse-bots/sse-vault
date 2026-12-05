@@ -82,7 +82,7 @@ export default function Health({ onOpen }: { onOpen: (id: string) => void }) {
   if (!items.length) return <Empty icon="shield-checkmark-outline" title="Nothing to check yet" body="Add logins to your vault and they'll be audited here." />;
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+    <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 110 }}>
       <Text style={{ color: c.text, fontSize: 28, fontWeight: "900", marginBottom: 14 }}>Security check</Text>
 
       <Card style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>

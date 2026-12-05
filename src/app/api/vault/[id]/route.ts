@@ -63,6 +63,7 @@ const updateItemSchema = z.object({
   cardDetails: cardDetailsSchema.nullable().optional(),
   notes: z.string().trim().max(5000).optional(),
   favorite: z.boolean().optional(),
+  archived: z.boolean().optional(),
   securityCodesMode: z.enum(["keep", "append", "replace"]).optional(),
   securityCodes: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
 });
@@ -197,6 +198,9 @@ export async function PATCH(
     updates.username = null;
   }
   if (d.favorite !== undefined) updates.favorite = d.favorite;
+  if (d.archived !== undefined) {
+    updates.archivedAt = d.archived ? new Date() : null;
+  }
 
   let reencryptedSecretField = false;
   if (nextAuthType === "oauth" || nextEntryType !== "login") {

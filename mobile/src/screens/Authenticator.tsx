@@ -111,7 +111,7 @@ export default function Authenticator({
       <FlatList
         data={list}
         keyExtractor={(x) => x.i.id}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 110 }}
         ListEmptyComponent={
           <Empty
             icon="timer-outline"
