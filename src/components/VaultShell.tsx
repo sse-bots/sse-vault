@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Archive,
   CheckCircle2,
   Download,
   Trash2,
@@ -12,7 +13,6 @@ import {
   EyeOff,
   FileText,
   KeyRound,
-  LayoutGrid,
   Lock,
   LogIn,
   LogOut,
@@ -21,10 +21,10 @@ import {
   Scale,
   Search,
   Settings,
-  ShieldAlert,
-  ShieldCheck,
   Smartphone,
   Sun,
+  Undo2,
+  X,
 } from "lucide-react";
 import { useVault } from "@/components/VaultContext";
 import { VaultItemModal } from "@/components/VaultItemModal";
@@ -32,6 +32,7 @@ import { VaultImportExportModal } from "@/components/VaultImportExportModal";
 import { VaultPinGate } from "@/components/VaultPinGate";
 import { SpotlightModal } from "@/components/SpotlightModal";
 import { AndroidAppBanner } from "@/components/AndroidAppBanner";
+import { FloatingNav } from "@/components/FloatingNav";
 import { ThemeCustomizer } from "@/components/ThemeCustomizer";
 import {
   DEFAULT_THEME_STATE,
@@ -63,6 +64,8 @@ export function VaultShell({ children }: { children: React.ReactNode }) {
     importExportModal,
     clearUser,
     toast,
+    snack,
+    dismissSnack,
   } = useVault();
 
   const [theme, setTheme] = useState<ThemeState>(DEFAULT_THEME_STATE);
@@ -128,7 +131,9 @@ export function VaultShell({ children }: { children: React.ReactNode }) {
       !seg ||
       seg === "authenticator" ||
       seg === "health" ||
-      seg === "settings"
+      seg === "settings" ||
+      seg === "trash" ||
+      seg === "archive"
     ) {
       return null;
     }
@@ -138,13 +143,6 @@ export function VaultShell({ children }: { children: React.ReactNode }) {
       return seg;
     }
   })();
-
-  const isAppsActive =
-    pathname === "/vault" ||
-    (pathname.startsWith("/vault/") &&
-      !pathname.startsWith("/vault/authenticator") &&
-      !pathname.startsWith("/vault/health") &&
-      !pathname.startsWith("/vault/settings"));
 
   const hasKeyAlert = lockedCount > 0 || recoveredCount > 0;
 
@@ -173,59 +171,6 @@ export function VaultShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
           </Link>
-
-          {/* Desktop Center Pill Navigation */}
-          {isVaultUnlocked && (
-            <nav className="vault-inset hidden items-center gap-1 rounded-full p-1 md:flex">
-              <Link
-                href="/vault"
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                  isAppsActive
-                    ? "bg-amber-500 text-zinc-950 shadow-sm"
-                    : "vault-text-secondary hover:text-amber-500"
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Apps
-              </Link>
-              <Link
-                href="/vault/authenticator"
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                  pathname.startsWith("/vault/authenticator")
-                    ? "bg-amber-500 text-zinc-950 shadow-sm"
-                    : "vault-text-secondary hover:text-amber-500"
-                }`}
-              >
-                <Smartphone className="h-3.5 w-3.5" />
-                2FA Codes
-              </Link>
-              <Link
-                href="/vault/health"
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                  pathname.startsWith("/vault/health")
-                    ? "bg-amber-500 text-zinc-950 shadow-sm"
-                    : "vault-text-secondary hover:text-amber-500"
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Health
-              </Link>
-              <Link
-                href="/vault/settings"
-                className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${
-                  pathname.startsWith("/vault/settings")
-                    ? "bg-amber-500 text-zinc-950 shadow-sm"
-                    : "vault-text-secondary hover:text-amber-500"
-                }`}
-              >
-                <Settings className="h-3.5 w-3.5" />
-                Settings
-                {hasKeyAlert && (
-                  <span className="h-2 w-2 rounded-full bg-rose-500" />
-                )}
-              </Link>
-            </nav>
-          )}
 
           {/* Right Action Controls */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -387,6 +332,13 @@ export function VaultShell({ children }: { children: React.ReactNode }) {
                           </>
                         )}
                         <Link
+                          href="/vault/archive"
+                          className="vault-text-secondary flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-amber-500/10"
+                        >
+                          <Archive className="h-3.5 w-3.5 text-amber-500" />
+                          Archive
+                        </Link>
+                        <Link
                           href="/vault/trash"
                           className="vault-text-secondary flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-amber-500/10"
                         >
@@ -467,7 +419,7 @@ export function VaultShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Footer */}
-      <footer className="vault-divider hidden border-t py-5 md:block">
+      <footer className="vault-divider hidden border-t pb-28 pt-5 md:block">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 text-xs">
           <span className="vault-text-muted">
             © {new Date().getFullYear()} SSE Vault · Protected by 6-Digit PIN &amp;
@@ -505,84 +457,54 @@ export function VaultShell({ children }: { children: React.ReactNode }) {
         </div>
       </footer>
 
-      {/* Native 5-Slot Mobile Bottom Tab Bar */}
+      {/* Floating navigation pill (mobile + desktop) */}
       {isVaultUnlocked && (
-        <nav
-          aria-label="Vault navigation"
-          className="vault-bottom-bar vault-mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 px-1.5 py-1.5 md:hidden"
-        >
-          <Link
-            href="/vault"
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-bold ${
-              isAppsActive ? "text-amber-500" : "vault-text-muted"
-            }`}
-          >
-            <LayoutGrid className="h-4 w-4" />
-            <span>Apps</span>
-          </Link>
-
-          <Link
-            href="/vault/authenticator"
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-bold ${
-              pathname.startsWith("/vault/authenticator")
-                ? "text-amber-500"
-                : "vault-text-muted"
-            }`}
-          >
-            <Smartphone className="h-4 w-4" />
-            <span>2FA</span>
-          </Link>
-
-          <button
-            type="button"
-            onClick={() => openAddModal(currentLockedDomain)}
-            className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-extrabold text-amber-500"
-          >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-500 text-zinc-950 shadow-md shadow-amber-500/25">
-              <Plus className="h-4 w-4" />
-            </span>
-            <span>Add</span>
-          </button>
-
-          <Link
-            href="/vault/health"
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-bold ${
-              pathname.startsWith("/vault/health")
-                ? "text-amber-500"
-                : "vault-text-muted"
-            }`}
-          >
-            <ShieldAlert className="h-4 w-4" />
-            <span>Health</span>
-          </Link>
-
-          <Link
-            href="/vault/settings"
-            className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-bold ${
-              pathname.startsWith("/vault/settings")
-                ? "text-amber-500"
-                : "vault-text-muted"
-            }`}
-          >
-            <Settings className="h-4 w-4" />
-            <span>Settings</span>
-            {hasKeyAlert && (
-              <span className="absolute right-4 top-1 h-2 w-2 rounded-full bg-rose-500" />
-            )}
-          </Link>
-        </nav>
+        <FloatingNav
+          onAdd={() => openAddModal(currentLockedDomain)}
+          hasKeyAlert={hasKeyAlert}
+        />
       )}
 
-      {/* Toast & Clipboard Auto-Clear */}
-      {(toast || clipboardCountdown > 0) && (
-        <div className="pointer-events-none fixed bottom-20 left-1/2 z-[70] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-1.5 px-4 md:bottom-6">
-          {toast && (
+      {/* Toast, Undo snackbar & Clipboard Auto-Clear (sit above the floating nav) */}
+      {(toast || snack || clipboardCountdown > 0) && (
+        <div
+          className="pointer-events-none fixed left-1/2 z-[70] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-1.5 px-4"
+          style={{ bottom: "calc(6.25rem + env(safe-area-inset-bottom, 0px))" }}
+        >
+          {snack && (
+            <div className="animate-vault-modal vault-card pointer-events-auto flex w-full items-center gap-2 rounded-full py-1.5 pl-4 pr-1.5 text-xs font-bold shadow-2xl">
+              <span className="vault-text-primary min-w-0 flex-1 truncate">
+                {snack.message}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const undo = snack.onUndo;
+                  dismissSnack();
+                  void undo();
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-3 py-1.5 text-xs font-extrabold text-amber-500 hover:bg-amber-500/25"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                Undo
+              </button>
+              <button
+                type="button"
+                onClick={dismissSnack}
+                aria-label="Dismiss"
+                className="vault-text-muted shrink-0 rounded-full p-1.5 hover:text-amber-500"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          {toast && !snack && (
             <div className="animate-vault-modal vault-card pointer-events-auto flex items-center gap-2 rounded-full border-emerald-500/40 px-4 py-2 text-xs font-bold shadow-2xl">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
               <span className="vault-text-primary truncate">{toast}</span>
             </div>
           )}
-          {clipboardCountdown > 0 && !toast && (
+          {clipboardCountdown > 0 && !toast && !snack && (
             <div className="vault-card pointer-events-auto rounded-full px-3.5 py-1 font-mono text-[10px] font-bold text-amber-500 shadow-lg">
               Clipboard clears in {clipboardCountdown}s
             </div>

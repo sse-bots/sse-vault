@@ -13,6 +13,18 @@ const bulkSchema = z.discriminatedUnion("action", [
     ids: z.array(z.string()).min(1).max(200),
   }),
   z.object({
+    action: z.literal("archive"),
+    ids: z.array(z.string()).min(1).max(200),
+  }),
+  z.object({
+    action: z.literal("unarchive"),
+    ids: z.array(z.string()).min(1).max(200),
+  }),
+  z.object({
+    action: z.literal("restore"),
+    ids: z.array(z.string()).min(1).max(200),
+  }),
+  z.object({
     action: z.literal("category"),
     ids: z.array(z.string()).min(1).max(200),
     category: z.enum([
@@ -50,6 +62,29 @@ export async function POST(req: Request) {
     const res = await vaultItems.updateMany(
       { _id: { $in: oids }, ownerUserId: ctx.userId },
       { $set: { deletedAt: new Date(), updatedAt: new Date() } }
+    );
+    return NextResponse.json({ ok: true, updatedCount: res.modifiedCount });
+  }
+
+  if (parsed.data.action === "archive" || parsed.data.action === "unarchive") {
+    const archiving = parsed.data.action === "archive";
+    const res = await vaultItems.updateMany(
+      { _id: { $in: oids }, ownerUserId: ctx.userId },
+      {
+        $set: {
+          archivedAt: archiving ? new Date() : null,
+          updatedAt: new Date(),
+        },
+      }
+    );
+    return NextResponse.json({ ok: true, updatedCount: res.modifiedCount });
+  }
+
+  if (parsed.data.action === "restore") {
+    // Used by "Undo" after a swipe-delete: bring items back out of the Trash.
+    const res = await vaultItems.updateMany(
+      { _id: { $in: oids }, ownerUserId: ctx.userId, deletedAt: { $ne: null } },
+      { $set: { deletedAt: null, updatedAt: new Date() } }
     );
     return NextResponse.json({ ok: true, updatedCount: res.modifiedCount });
   }

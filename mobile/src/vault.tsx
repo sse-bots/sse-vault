@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { useAuth } from "./auth";
 import {
@@ -20,7 +20,11 @@ export interface AppGroup {
 }
 
 interface VaultCtx {
+  /** Active entries only: archived ones are excluded from every daily view. */
   items: VaultItem[];
+  archivedItems: VaultItem[];
+  /** Active + archived (not trashed). */
+  allItems: VaultItem[];
   groups: AppGroup[];
   loading: boolean;
   syncing: boolean;
@@ -35,6 +39,9 @@ interface VaultCtx {
   updateItemSafe: (id: string, body: ItemInput) => Promise<void>;
   toggleCodeSafe: (itemId: string, codeId: string, used: boolean) => Promise<void>;
   deleteItemSafe: (id: string) => Promise<void>;
+  archiveItemsSafe: (ids: string[], archived: boolean) => Promise<void>;
+  trashItemsSafe: (ids: string[]) => Promise<void>;
+  restoreTrashedSafe: (ids: string[]) => Promise<void>;
 }
 
 const Ctx = createContext<VaultCtx>(null as unknown as VaultCtx);
@@ -53,7 +60,9 @@ function normalizeVaultItem(raw: VaultItem): VaultItem {
 
 export function VaultProvider({ children }: { children: React.ReactNode }) {
   const { phase, offline, user, pinStatus } = useAuth();
-  const [items, setItems] = useState<VaultItem[]>([]);
+  const [allItems, setAllItems] = useState<VaultItem[]>([]);
+  const allItemsRef = useRef<VaultItem[]>([]);
+  allItemsRef.current = allItems;
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
@@ -68,9 +77,9 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   const persistLocalItems = useCallback(
     async (nextItems: VaultItem[]) => {
-      setItems(nextItems);
+      setAllItems(nextItems);
       setSavedAt(Date.now());
-      void syncVaultToAutofill(nextItems).catch(() => {});
+      void syncVaultToAutofill(nextItems.filter((i) => !i.archivedAt)).catch(() => {});
       await saveOffline({ items: nextItems, user, pinStatus }).catch(() => {});
     },
     [user, pinStatus]
@@ -128,16 +137,16 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       if (offline) {
         const snap = await loadOffline();
         const normalized = (snap?.items ?? []).map(normalizeVaultItem);
-        setItems(normalized);
-        void syncVaultToAutofill(normalized).catch(() => {});
+        setAllItems(normalized);
+        void syncVaultToAutofill(normalized.filter((i) => !i.archivedAt)).catch(() => {});
         setSavedAt(snap?.savedAt ?? null);
         if (!snap) setError("Offline copy is unavailable. Reconnect to load your vault.");
       } else {
         if (q.length > 0) await syncQueue();
         const fresh = (await api.items()).map(normalizeVaultItem);
-        setItems(fresh);
+        setAllItems(fresh);
         setSavedAt(Date.now());
-        void syncVaultToAutofill(fresh).catch(() => {});
+        void syncVaultToAutofill(fresh.filter((i) => !i.archivedAt)).catch(() => {});
         void saveOffline({ items: fresh, user, pinStatus }).catch(() => {});
         void loadPendingAutofillSaves().then(setPendingAutofillSaves).catch(() => {});
       }
@@ -150,7 +159,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (phase === "unlocked") void refresh();
-    else setItems([]);
+    else setAllItems([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, offline]);
 
@@ -216,10 +225,10 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         queuedAt: Date.now(),
       });
       setPendingSyncCount(q.length);
-      await persistLocalItems([localItem, ...items]);
+      await persistLocalItems([localItem, ...allItemsRef.current]);
       return localItem;
     },
-    [offline, items, persistLocalItems, refresh]
+    [offline, persistLocalItems, refresh]
   );
 
   const updateItemSafe = useCallback(
@@ -237,7 +246,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         queuedAt: Date.now(),
       });
       setPendingSyncCount(q.length);
-      const next = items.map((it) =>
+      const next = allItemsRef.current.map((it) =>
         it.id !== id
           ? it
           : {
@@ -251,6 +260,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
               ...(body.notes !== undefined ? { notes: body.notes || null } : {}),
               ...(body.category !== undefined ? { category: body.category } : {}),
               ...(body.favorite !== undefined ? { favorite: body.favorite } : {}),
+              ...(body.archived !== undefined ? { archivedAt: body.archived ? new Date().toISOString() : null } : {}),
               ...(body.hasPasskey !== undefined ? { hasPasskey: body.hasPasskey } : {}),
               ...(body.customFields !== undefined ? { customFields: body.customFields } : {}),
               ...(body.cardDetails !== undefined ? { cardDetails: body.cardDetails } : {}),
@@ -259,7 +269,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       );
       await persistLocalItems(next);
     },
-    [offline, items, persistLocalItems, refresh]
+    [offline, persistLocalItems, refresh]
   );
 
   const toggleCodeSafe = useCallback(
@@ -278,7 +288,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         queuedAt: Date.now(),
       });
       setPendingSyncCount(q.length);
-      const next = items.map((it) =>
+      const next = allItemsRef.current.map((it) =>
         it.id !== itemId
           ? it
           : {
@@ -296,7 +306,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       );
       await persistLocalItems(next);
     },
-    [offline, items, persistLocalItems, refresh]
+    [offline, persistLocalItems, refresh]
   );
 
   const deleteItemSafe = useCallback(
@@ -313,10 +323,97 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         queuedAt: Date.now(),
       });
       setPendingSyncCount(q.length);
-      await persistLocalItems(items.filter((i) => i.id !== id));
+      await persistLocalItems(allItemsRef.current.filter((i) => i.id !== id));
     },
-    [offline, items, persistLocalItems, refresh]
+    [offline, persistLocalItems, refresh]
   );
+
+  /**
+   * Archive / unarchive. Optimistic (no spinner): the UI updates instantly, the
+   * request follows, and on failure the previous list is restored.
+   * Works offline by queueing a normal "update" op per entry.
+   */
+  const archiveItemsSafe = useCallback(
+    async (ids: string[], archived: boolean) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const prev = allItemsRef.current;
+      const stamp = new Date().toISOString();
+      const next = prev.map((it) =>
+        idSet.has(it.id)
+          ? { ...it, archivedAt: archived ? stamp : null, updatedAt: stamp }
+          : it
+      );
+      if (!offline) {
+        await persistLocalItems(next);
+        try {
+          await api.bulk({ action: archived ? "archive" : "unarchive", ids });
+        } catch (e) {
+          await persistLocalItems(prev);
+          throw e;
+        }
+        return;
+      }
+      let queue: OfflineQueuedOp[] = [];
+      for (const id of ids) {
+        queue = await enqueueOfflineOp({
+          id: `op_${Date.now()}_${id}`,
+          kind: "update",
+          itemId: id,
+          body: { archived },
+          queuedAt: Date.now(),
+        });
+      }
+      setPendingSyncCount(queue.length);
+      await persistLocalItems(next);
+    },
+    [offline, persistLocalItems]
+  );
+
+  /** Move entries to the 30-day Trash (optimistic, offline-aware). */
+  const trashItemsSafe = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const prev = allItemsRef.current;
+      const next = prev.filter((it) => !idSet.has(it.id));
+      if (!offline) {
+        await persistLocalItems(next);
+        try {
+          await api.bulk({ action: "trash", ids });
+        } catch (e) {
+          await persistLocalItems(prev);
+          throw e;
+        }
+        return;
+      }
+      let queue: OfflineQueuedOp[] = [];
+      for (const id of ids) {
+        queue = await enqueueOfflineOp({
+          id: `op_${Date.now()}_${id}`,
+          kind: "delete",
+          itemId: id,
+          queuedAt: Date.now(),
+        });
+      }
+      setPendingSyncCount(queue.length);
+      await persistLocalItems(next);
+    },
+    [offline, persistLocalItems]
+  );
+
+  /** Undo for trash. Needs a connection (trashed entries are not cached locally). */
+  const restoreTrashedSafe = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0 || offline) return;
+      await api.bulk({ action: "restore", ids });
+      await refresh();
+    },
+    [offline, refresh]
+  );
+
+  const items = useMemo(() => allItems.filter((i) => !i.archivedAt), [allItems]);
+  const archivedItems = useMemo(() => allItems.filter((i) => Boolean(i.archivedAt)), [allItems]);
 
   const groups = useMemo<AppGroup[]>(() => {
     const map = new Map<string, AppGroup>();
@@ -333,6 +430,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     <Ctx.Provider
       value={{
         items,
+        archivedItems,
+        allItems,
         groups,
         loading,
         syncing,
@@ -347,6 +446,9 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         updateItemSafe,
         toggleCodeSafe,
         deleteItemSafe,
+        archiveItemsSafe,
+        trashItemsSafe,
+        restoreTrashedSafe,
       }}
     >
       {children}

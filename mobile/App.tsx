@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, BackHandler, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Keyboard, Pressable, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -20,6 +20,7 @@ import Form from "./src/screens/Form";
 import Import from "./src/screens/Import";
 import Settings from "./src/screens/Settings";
 import Trash from "./src/screens/Trash";
+import Archive from "./src/screens/Archive";
 
 type Tab = "vault" | "auth" | "security" | "settings";
 type Overlay =
@@ -37,6 +38,7 @@ type Overlay =
     }
   | { kind: "import" }
   | { kind: "trash" }
+  | { kind: "archive"; prev?: Overlay }
   | null;
 
 // Survives theme-change remounts so you stay on the same tab.
@@ -73,6 +75,110 @@ function OfflineBar() {
   );
 }
 
+type TabDef = {
+  id: Tab;
+  label: string;
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+};
+
+/** Floating pill navigation with a raised centre "+" button. */
+function FloatingTabBar({
+  tabs,
+  active,
+  onChange,
+  onAdd,
+}: {
+  tabs: TabDef[];
+  active: Tab;
+  onChange: (t: Tab) => void;
+  onAdd: () => void;
+}) {
+  const [kbd, setKbd] = useState(false);
+  useEffect(() => {
+    const a = Keyboard.addListener("keyboardDidShow", () => setKbd(true));
+    const b = Keyboard.addListener("keyboardDidHide", () => setKbd(false));
+    return () => {
+      a.remove();
+      b.remove();
+    };
+  }, []);
+  if (kbd) return null; // never sit on top of the keyboard
+
+  const item = (t: TabDef) => {
+    const on = active === t.id;
+    return (
+      <Pressable
+        key={t.id}
+        onPress={() => onChange(t.id)}
+        accessibilityRole="button"
+        accessibilityLabel={t.label}
+        accessibilityState={{ selected: on }}
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          paddingVertical: 7,
+          borderRadius: 999,
+          backgroundColor: on ? c.accentSoft : "transparent",
+        }}
+      >
+        <Ionicons name={t.icon} size={21} color={on ? c.accent : c.faint} />
+        <Text style={{ color: on ? c.accent : c.faint, fontSize: 10, fontWeight: "700", marginTop: 1 }}>
+          {t.label}
+        </Text>
+      </Pressable>
+    );
+  };
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={{ position: "absolute", left: 14, right: 14, bottom: 12 }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 2,
+          padding: 6,
+          borderRadius: 999,
+          backgroundColor: c.card,
+          borderWidth: 1,
+          borderColor: c.borderStrong,
+          elevation: 14,
+          shadowColor: "#000",
+          shadowOpacity: 0.35,
+          shadowRadius: 14,
+          shadowOffset: { width: 0, height: 6 },
+        }}
+      >
+        {item(tabs[0])}
+        {item(tabs[1])}
+        <Pressable
+          onPress={onAdd}
+          accessibilityRole="button"
+          accessibilityLabel="Add new entry"
+          style={({ pressed }) => ({
+            width: 50,
+            height: 50,
+            borderRadius: 25,
+            marginHorizontal: 6,
+            backgroundColor: c.accent,
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: pressed ? 0.85 : 1,
+            elevation: 4,
+          })}
+        >
+          <Ionicons name="add" size={28} color={c.accentText} />
+        </Pressable>
+        {item(tabs[2])}
+        {item(tabs[3])}
+      </View>
+    </View>
+  );
+}
+
 function Main() {
   const [tab, setTabState] = useState<Tab>(lastTab);
   const [overlay, setOverlay] = useState<Overlay>(null);
@@ -83,7 +189,7 @@ function Main() {
 
   const back = (): boolean => {
     if (!overlay) return false;
-    if (overlay.kind === "detail" || overlay.kind === "form") {
+    if (overlay.kind === "detail" || overlay.kind === "form" || overlay.kind === "archive") {
       setOverlay(overlay.prev ?? null);
     } else {
       setOverlay(null);
@@ -151,12 +257,10 @@ function Main() {
     body = <Import onClose={back} />;
   } else if (overlay?.kind === "trash") {
     body = <Trash onBack={back} />;
+  } else if (overlay?.kind === "archive") {
+    body = <Archive onBack={back} onOpen={(id) => openDetail(id, overlay)} />;
   } else {
-    const tabs: {
-      id: Tab;
-      label: string;
-      icon: React.ComponentProps<typeof Ionicons>["name"];
-    }[] = [
+    const tabs: TabDef[] = [
       { id: "vault", label: "Vault", icon: "key" },
       { id: "auth", label: "2FA", icon: "timer" },
       { id: "security", label: "Security", icon: "shield-checkmark" },
@@ -169,10 +273,10 @@ function Main() {
             <Home
               onOpen={(id) => openDetail(id)}
               onOpenGroup={(d) => setOverlay({ kind: "domain", domainKey: d })}
-              onAdd={() => setOverlay({ kind: "form" })}
               onSecurity={() => setTab("security")}
               onAuthTab={() => setTab("auth")}
               onTrash={() => setOverlay({ kind: "trash" })}
+              onArchive={() => setOverlay({ kind: "archive" })}
               onSaveCaptured={(presetUrl, presetEmail, presetPassword) =>
                 setOverlay({ kind: "form", presetUrl, presetEmail, presetPassword })
               }
@@ -183,41 +287,19 @@ function Main() {
           )}
           {tab === "security" && <Health onOpen={(id) => openDetail(id)} />}
           {tab === "settings" && (
-            <Settings onImport={() => setOverlay({ kind: "import" })} onTrash={() => setOverlay({ kind: "trash" })} />
+            <Settings
+              onImport={() => setOverlay({ kind: "import" })}
+              onTrash={() => setOverlay({ kind: "trash" })}
+              onArchive={() => setOverlay({ kind: "archive" })}
+            />
           )}
         </View>
-        <View
-          style={{
-            flexDirection: "row",
-            borderTopWidth: 1,
-            borderTopColor: c.border,
-            backgroundColor: c.card,
-          }}
-        >
-          {tabs.map((t) => (
-            <Pressable
-              key={t.id}
-              onPress={() => setTab(t.id)}
-              style={{ flex: 1, alignItems: "center", paddingVertical: 10 }}
-            >
-              <Ionicons
-                name={t.icon}
-                size={22}
-                color={tab === t.id ? c.accent : c.faint}
-              />
-              <Text
-                style={{
-                  color: tab === t.id ? c.accent : c.faint,
-                  fontSize: 11,
-                  fontWeight: "600",
-                  marginTop: 2,
-                }}
-              >
-                {t.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <FloatingTabBar
+          tabs={tabs}
+          active={tab}
+          onChange={setTab}
+          onAdd={() => setOverlay({ kind: "form" })}
+        />
       </View>
     );
   }

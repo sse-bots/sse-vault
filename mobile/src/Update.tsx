@@ -37,6 +37,21 @@ import { c, radius } from "./theme";
 
 const APK_CACHE_URI = `${FileSystem.cacheDirectory}sse-vault-update.apk`;
 const K_AUTO_DL = "sse_auto_download_update";
+/** Remembers which version/size the cached APK on disk is, so it is not re-downloaded every launch. */
+const K_DL_MARK = "sse_update_downloaded";
+
+async function readDownloadMark(): Promise<{ version: string; size: number } | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(K_DL_MARK);
+    return raw ? (JSON.parse(raw) as { version: string; size: number }) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function clearDownloadMark() {
+  await SecureStore.deleteItemAsync(K_DL_MARK).catch(() => {});
+}
 
 export type UpdateStage =
   | "idle"
@@ -63,7 +78,7 @@ interface UpdaterCtx {
   minimizeToBar: () => void;
   dismissForSession: () => void;
   checkNow: (manual?: boolean) => Promise<{ latest: UpdateInfo | null; hasUpdate: boolean }>;
-  startUpdate: (target?: UpdateInfo) => Promise<void>;
+  startUpdate: (target?: UpdateInfo, userInitiated?: boolean) => Promise<void>;
   cancelDownload: () => Promise<void>;
   retryInstall: () => Promise<void>;
   grantInstallPermission: () => Promise<void>;
@@ -71,6 +86,13 @@ interface UpdaterCtx {
 
 const Ctx = createContext<UpdaterCtx>(null as unknown as UpdaterCtx);
 export const useUpdater = () => useContext(Ctx);
+
+function headerNumber(headers: Record<string, string> | undefined, name: string): number {
+  if (!headers) return 0;
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === name.toLowerCase());
+  const n = key ? Number(headers[key]) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
 export function openUpdate(u: UpdateInfo) {
   Linking.openURL(u.apkUrl || u.pageUrl).catch(() => {});
@@ -128,7 +150,7 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const startUpdate = useCallback(
-    async (target?: UpdateInfo) => {
+    async (target?: UpdateInfo, userInitiated = true) => {
       const info = target || latest;
       if (!info) return;
       if (!info.apkUrl) {
@@ -138,6 +160,27 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
       if (!hasNativeApkInstaller()) {
         openUpdate(info);
         return;
+      }
+
+      // Re-use an APK we already downloaded for this exact version (same size) instead of
+      // pulling ~50 MB again on every launch.
+      try {
+        const mark = await readDownloadMark();
+        if (mark && mark.version === info.version && (!info.sizeBytes || mark.size === info.sizeBytes)) {
+          const fi = await FileSystem.getInfoAsync(APK_CACHE_URI);
+          if (fi.exists && "size" in fi && fi.size === mark.size) {
+            setLatest(info);
+            setHasUpdate(true);
+            setError(null);
+            setProgress(1);
+            downloadedFileRef.current = APK_CACHE_URI;
+            if (userInitiated) await triggerInstall(APK_CACHE_URI);
+            else setStage("readyToInstall");
+            return;
+          }
+        }
+      } catch {
+        /* fall through to a fresh download */
       }
 
       // Cancel any in-flight download
@@ -188,6 +231,19 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
           );
         }
 
+        // Integrity: a truncated file would fail Android's "problem parsing the package" later.
+        const expected = headerNumber(res.headers as Record<string, string>, "content-length") || info.sizeBytes || 0;
+        const fi = await FileSystem.getInfoAsync(res.uri);
+        const actual = fi.exists && "size" in fi ? fi.size : 0;
+        if (actual <= 0 || (expected > 0 && actual !== expected)) {
+          await FileSystem.deleteAsync(res.uri, { idempotent: true }).catch(() => {});
+          throw new Error("The downloaded update is incomplete. Check your connection and try again.");
+        }
+        await SecureStore.setItemAsync(
+          K_DL_MARK,
+          JSON.stringify({ version: info.version, size: actual })
+        ).catch(() => {});
+
         setProgress(1);
         await triggerInstall(res.uri);
       } catch (e) {
@@ -224,7 +280,7 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
         }
         // If this is an automatic check on app open and Auto-Download is ON, start the live progress bar right away
         if (!manual && autoDownloadOnOpen && res.latest.apkUrl && hasNativeApkInstaller()) {
-          void startUpdate(res.latest);
+          void startUpdate(res.latest, false);
         }
       } else {
         setStage("idle");
@@ -232,6 +288,7 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
         void FileSystem.deleteAsync(APK_CACHE_URI, { idempotent: true }).catch(
           () => {}
         );
+        void clearDownloadMark();
       }
       return res;
     },
@@ -258,12 +315,13 @@ export function UpdaterProvider({ children }: { children: React.ReactNode }) {
         setStage("available");
         setModalOpen(true);
         if (autoOn && res.latest.apkUrl && hasNativeApkInstaller()) {
-          void startUpdate(res.latest);
+          void startUpdate(res.latest, false);
         }
       } else {
         void FileSystem.deleteAsync(APK_CACHE_URI, { idempotent: true }).catch(
           () => {}
         );
+        void clearDownloadMark();
       }
     })();
     return () => {

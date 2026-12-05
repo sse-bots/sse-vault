@@ -263,6 +263,9 @@ export function serializeVaultDoc(doc: Document): VaultItemDTO {
     deletedAt: doc.deletedAt
       ? new Date(doc.deletedAt as string | Date).toISOString()
       : null,
+    archivedAt: doc.archivedAt
+      ? new Date(doc.archivedAt as string | Date).toISOString()
+      : null,
     createdAt: doc.createdAt
       ? new Date(doc.createdAt as string | Date).toISOString()
       : new Date().toISOString(),

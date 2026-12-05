@@ -60,8 +60,14 @@ export default function VaultAccountDetailPage({
     [decodedDomain]
   );
 
-  const { user, authLoading, items, vaultLoading, privacyBlur, openAddModal } =
-    useVault();
+  const {
+    user,
+    authLoading,
+    allItems: items, // includes archived accounts so deep links still resolve
+    vaultLoading,
+    privacyBlur,
+    openAddModal,
+  } = useVault();
 
   const [oauthFilter, setOauthFilter] = useState("");
 

@@ -12,6 +12,9 @@ export interface UpdateInfo {
 const parts = (v: string) =>
   v
     .replace(/^v/i, "")
+    // Ignore pre-release / build suffixes ("2.4.0-beta.1", "2.4.0+7") so they
+    // are never mistaken for an extra version segment.
+    .split(/[-+]/)[0]
     .split(".")
     .map((n) => parseInt(n, 10) || 0);
 

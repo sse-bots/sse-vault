@@ -74,6 +74,8 @@ export interface VaultItemDTO {
   decryptionStatus: VaultDecryptionStatus;
   hasStoredHexcode: boolean;
   deletedAt: string | null;
+  /** Set when the entry is archived (hidden from daily views, kept in the vault). */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

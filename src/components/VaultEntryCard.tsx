@@ -4,6 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowUpRight,
   Check,
   ChevronDown,
@@ -67,6 +69,7 @@ export function VaultEntryCard({
     removeItem,
     showToast,
     copySensitiveText,
+    archiveItems,
   } = useVault();
   const quickTxtRef = useRef<HTMLInputElement | null>(null);
 
@@ -309,6 +312,25 @@ export function VaultEntryCard({
               className="vault-text-muted rounded-xl p-2 transition hover:bg-amber-500/10 hover:text-amber-500"
             >
               <Edit3 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const identity = item.email || item.username || item.label;
+                void archiveItems([item.id], !item.archivedAt, identity).then(
+                  (ok) => {
+                    if (ok) onAfterDelete?.();
+                  }
+                );
+              }}
+              title={item.archivedAt ? "Unarchive account" : "Archive account"}
+              className="vault-text-muted rounded-xl p-2 transition hover:bg-amber-500/10 hover:text-amber-500"
+            >
+              {item.archivedAt ? (
+                <ArchiveRestore className="h-4 w-4" />
+              ) : (
+                <Archive className="h-4 w-4" />
+              )}
             </button>
             <button
               type="button"

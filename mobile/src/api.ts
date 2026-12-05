@@ -130,7 +130,11 @@ export const api = {
   },
   trashAction: (body: { action: "restore" | "delete" | "empty"; id?: string }) =>
     request<any>("/api/vault/trash", { method: "POST", body: JSON.stringify(body) }),
-  bulk: (body: { action: "trash"; ids: string[] } | { action: "category"; ids: string[]; category: Category }) =>
+  bulk: (
+    body:
+      | { action: "trash" | "restore" | "archive" | "unarchive"; ids: string[] }
+      | { action: "category"; ids: string[]; category: Category }
+  ) =>
     request<{ ok: boolean; updatedCount: number }>("/api/vault/bulk", {
       method: "POST",
       body: JSON.stringify(body),

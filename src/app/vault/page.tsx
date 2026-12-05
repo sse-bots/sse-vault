@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Archive,
   CheckSquare,
   Download,
   Square,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { useVault } from "@/components/VaultContext";
 import { SiteIcon } from "@/components/SiteIcon";
+import { SwipeRow } from "@/components/SwipeRow";
 import { KeyRecoveryBanner } from "@/components/KeyRecoveryBanner";
 import { VAULT_CATEGORIES, type VaultCategory } from "@/lib/vault-types";
 
@@ -35,6 +37,7 @@ export default function VaultAppsDirectoryPage() {
     user,
     authLoading,
     items,
+    archivedItems,
     appGroups,
     vaultLoading,
     vaultError,
@@ -42,6 +45,8 @@ export default function VaultAppsDirectoryPage() {
     openAddModal,
     openImportExportModal,
     refreshVault,
+    archiveItems,
+    trashItems,
   } = useVault();
 
   const [query, setQuery] = useState("");
@@ -54,6 +59,28 @@ export default function VaultAppsDirectoryPage() {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedDomains, setSelectedDomains] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
+
+  /** Swipe actions apply to the whole app group (every account of that site). */
+  const idsForDomain = (domainKey: string) =>
+    items.filter((i) => i.domainKey === domainKey).map((i) => i.id);
+
+  async function swipeArchiveGroup(domainKey: string, appName: string) {
+    await archiveItems(idsForDomain(domainKey), true, appName);
+  }
+
+  async function swipeDeleteGroup(domainKey: string, appName: string) {
+    const ids = idsForDomain(domainKey);
+    if (ids.length === 0) return;
+    if (
+      ids.length > 1 &&
+      !confirm(
+        `Move all ${ids.length} accounts under ${appName} to the 30-day Trash Bin?`
+      )
+    ) {
+      return;
+    }
+    await trashItems(ids, appName);
+  }
 
   const filteredGroups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -218,6 +245,19 @@ export default function VaultAppsDirectoryPage() {
           >
             <Trash2 className="h-3.5 w-3.5 text-rose-500" />
             Trash
+          </Link>
+
+          <Link
+            href="/vault/archive"
+            className="vault-inset vault-text-primary inline-flex items-center gap-1.5 rounded-2xl px-3 py-2.5 text-xs font-bold transition hover:border-amber-500 hover:text-amber-500"
+          >
+            <Archive className="h-3.5 w-3.5 text-amber-500" />
+            Archive
+            {archivedItems.length > 0 && (
+              <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-amber-500">
+                {archivedItems.length}
+              </span>
+            )}
           </Link>
 
           <button
@@ -427,6 +467,30 @@ export default function VaultAppsDirectoryPage() {
                       .filter((i) => selectedDomains.includes(i.domainKey))
                       .map((i) => i.id);
                     if (!ids.length) return;
+                    setBulkBusy(true);
+                    try {
+                      const ok = await archiveItems(ids, true);
+                      if (ok) {
+                        setSelectedDomains([]);
+                        setSelectMode(false);
+                      }
+                    } finally {
+                      setBulkBusy(false);
+                    }
+                  }}
+                  className="vault-inset inline-flex items-center gap-1 rounded-xl px-3 py-1.5 font-extrabold text-amber-500 hover:border-amber-500 disabled:opacity-40"
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  Archive
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy || selectedDomains.length === 0}
+                  onClick={async () => {
+                    const ids = items
+                      .filter((i) => selectedDomains.includes(i.domainKey))
+                      .map((i) => i.id);
+                    if (!ids.length) return;
                     if (!confirm(`Move ${ids.length} account(s) to the 30-day Trash Bin?`)) return;
                     setBulkBusy(true);
                     try {
@@ -453,8 +517,21 @@ export default function VaultAppsDirectoryPage() {
           )}
           <div className={compactView ? "space-y-2" : "grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-3.5 lg:grid-cols-3"}>
           {filteredGroups.map((group) => (
-            <Link
+            <SwipeRow
               key={group.domainKey}
+              roundedClass={compactView ? "rounded-2xl" : "rounded-3xl"}
+              onArchive={
+                selectMode
+                  ? undefined
+                  : () => swipeArchiveGroup(group.domainKey, group.appName)
+              }
+              onDelete={
+                selectMode
+                  ? undefined
+                  : () => swipeDeleteGroup(group.domainKey, group.appName)
+              }
+            >
+            <Link
               href={`/vault/${encodeURIComponent(group.domainKey)}`}
               onClick={(e) => {
                 if (!selectMode) return;
@@ -465,7 +542,7 @@ export default function VaultAppsDirectoryPage() {
                     : [...prev, group.domainKey]
                 );
               }}
-              className={`vault-card-interactive group flex min-w-0 ${compactView ? "flex-row items-center justify-between gap-3 rounded-2xl px-3.5 py-3" : "flex-col justify-between gap-3.5 rounded-3xl p-4 sm:p-5"}`}
+              className={`vault-card-interactive group flex h-full min-w-0 ${compactView ? "flex-row items-center justify-between gap-3 rounded-2xl px-3.5 py-3" : "flex-col justify-between gap-3.5 rounded-3xl p-4 sm:p-5"}`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
@@ -553,6 +630,7 @@ export default function VaultAppsDirectoryPage() {
                 )}
               </div>
             </Link>
+            </SwipeRow>
           ))}
           </div>
         </div>

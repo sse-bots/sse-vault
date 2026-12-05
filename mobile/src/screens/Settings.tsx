@@ -45,7 +45,7 @@ const AUTO_LOCK: { m: number; label: string }[] = [
   { m: 60, label: "1 hour" },
 ];
 
-export default function Settings({ onImport, onTrash }: { onImport: () => void; onTrash: () => void }) {
+export default function Settings({ onImport, onTrash, onArchive }: { onImport: () => void; onTrash: () => void; onArchive: () => void }) {
   const {
     user,
     pinStatus,
@@ -63,9 +63,9 @@ export default function Settings({ onImport, onTrash }: { onImport: () => void; 
     clearError,
     reconnect,
   } = useAuth();
-  const { theme, setTheme, resetTheme, privacyBlur, setPrivacyBlur } =
+  const { theme, setTheme, resetTheme, privacyBlur, setPrivacyBlur, swipe, setSwipe } =
     usePrefs();
-  const { items, savedAt, refresh } = useVault();
+  const { items, archivedItems, savedAt, refresh } = useVault();
   const updater = useUpdater();
   const toast = useToast();
 
@@ -229,7 +229,7 @@ export default function Settings({ onImport, onTrash }: { onImport: () => void; 
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 110 }}>
         <Text
           style={{
             color: c.text,
@@ -424,8 +424,62 @@ export default function Settings({ onImport, onTrash }: { onImport: () => void; 
           </View>
         </Card>
 
+        <SectionTitle>Swipe actions</SectionTitle>
+        <Card style={{ padding: 0 }}>
+          <SettingsRow
+            icon="swap-horizontal-outline"
+            title="Swipe to archive or delete"
+            subtitle="Swipe a card right to archive, left to move to Trash. Saved on this device."
+            right={
+              <Switch
+                value={swipe.enabled}
+                trackColor={{ true: c.accent, false: c.border }}
+                thumbColor="#fff"
+                onValueChange={(v) => setSwipe({ enabled: v })}
+              />
+            }
+            last={!swipe.enabled}
+          />
+          {swipe.enabled && (
+            <>
+              <SettingsRow
+                icon="archive-outline"
+                title="Swipe right to Archive"
+                right={
+                  <Switch
+                    value={swipe.archive}
+                    trackColor={{ true: c.accent, false: c.border }}
+                    thumbColor="#fff"
+                    onValueChange={(v) => setSwipe({ archive: v })}
+                  />
+                }
+              />
+              <SettingsRow
+                icon="trash-outline"
+                title="Swipe left to Delete"
+                subtitle="Moves to the 30-day Trash. You can undo right away."
+                right={
+                  <Switch
+                    value={swipe.delete}
+                    trackColor={{ true: c.accent, false: c.border }}
+                    thumbColor="#fff"
+                    onValueChange={(v) => setSwipe({ delete: v })}
+                  />
+                }
+                last
+              />
+            </>
+          )}
+        </Card>
+
         <SectionTitle>Data</SectionTitle>
         <Card style={{ padding: 0 }}>
+          <SettingsRow
+            icon="archive-outline"
+            title="Archive"
+            subtitle={archivedItems.length ? `${archivedItems.length} archived entr${archivedItems.length === 1 ? "y" : "ies"}` : "Entries hidden from your daily vault"}
+            onPress={onArchive}
+          />
           <SettingsRow
             icon="trash-outline"
             title="Trash Bin (30-Day Recovery)"
